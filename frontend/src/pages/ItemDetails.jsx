@@ -1,12 +1,24 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom'; // Lightbox එක body එකට render කරන්න
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import axios from 'axios';
-import { FiCalendar, FiCheck, FiShield, FiChevronRight } from 'react-icons/fi';
+import {
+  FiCalendar,
+  FiCheck,
+  FiShield,
+  FiChevronRight,
+  FiChevronLeft,
+  FiArrowRight,
+  FiAlertCircle,
+  FiZoomIn,
+  FiZoomOut,
+  FiX,
+} from 'react-icons/fi';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import toast from 'react-hot-toast';
 
-// Image imports
+// Local fallback images (used when the equipment has no uploaded imageUrl)
 import maxtoneDrumKit from '../assets/Gear_Maxtone_Drum_Kit.jpg';
 import blackLesPaul from '../assets/Gear_Black_LesPaul_Guitar.jpg';
 import korgMixer from '../assets/Gear_KORG_KMX8_Mixer.jpg';
@@ -30,6 +42,322 @@ const imageMap = {
 const API_URL = 'http://localhost:5000/api';
 const DEFAULT_IMAGE = 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?q=80&w=1000&auto=format&fit=crop';
 
+const getMainImage = (eq) => eq.imageUrl || imageMap[eq.name] || DEFAULT_IMAGE;
+
+const getTodayString = () => {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().split('T')[0];
+};
+
+/* =====================================================================
+   GALLERY HELPERS
+   ===================================================================== */
+
+const MIN_IMAGES = 3;
+const CLOSE_UP_VIEWS = [
+  { label: 'Close-up', scale: 1.8, x: 28, y: 35 },
+  { label: 'Detail', scale: 2.1, x: 72, y: 68 },
+  { label: 'Side detail', scale: 1.8, x: 80, y: 25 },
+];
+
+function buildGallery(item, mainSrc) {
+  const realPhotos = Array.isArray(item.images) ? item.images.filter(Boolean) : [];
+  const sources = realPhotos.length > 0 ? realPhotos : [mainSrc];
+
+  const slides = sources.map((src, i) => ({ src, scale: 1, x: 50, y: 50, label: `Photo ${i + 1}` }));
+
+  let n = 0;
+  while (slides.length < MIN_IMAGES) {
+    slides.push({ src: sources[0], ...CLOSE_UP_VIEWS[n % CLOSE_UP_VIEWS.length] });
+    n += 1;
+  }
+  return slides;
+}
+
+function SlideImage({ slide, alt, className = '' }) {
+  return (
+    <img
+      src={slide.src}
+      alt={alt}
+      draggable={false}
+      className={className}
+      style={{
+        transform: `scale(${slide.scale})`,
+        transformOrigin: `${slide.x}% ${slide.y}%`,
+      }}
+    />
+  );
+}
+
+/* =====================================================================
+   FULLSCREEN IMAGE VIEWER (zoom + arrows)
+   ===================================================================== */
+
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 4;
+const ZOOM_STEP = 0.5;
+const CLICK_ZOOM = 2.5;
+
+function ImageLightbox({ slides, index, onChange, onClose, name }) {
+  const total = slides.length;
+  const slide = slides[index];
+
+  const [zoom, setZoom] = useState(1);
+  const [origin, setOrigin] = useState({ x: 50, y: 50 });
+  const touchStartX = useRef(null);
+
+  useEffect(() => {
+    setZoom(1);
+  }, [index]);
+
+  const go = useCallback((dir) => onChange((index + dir + total) % total), [index, total, onChange]);
+
+  const changeZoom = useCallback((delta) => {
+    setZoom((z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z + delta)));
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+      else if (e.key === 'ArrowRight') go(1);
+      else if (e.key === 'ArrowLeft') go(-1);
+      else if (e.key === '+' || e.key === '=') changeZoom(ZOOM_STEP);
+      else if (e.key === '-') changeZoom(-ZOOM_STEP);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = '';
+    };
+  }, [go, changeZoom, onClose]);
+
+  const updateOrigin = (clientX, clientY, el) => {
+    const rect = el.getBoundingClientRect();
+    setOrigin({
+      x: Math.min(100, Math.max(0, ((clientX - rect.left) / rect.width) * 100)),
+      y: Math.min(100, Math.max(0, ((clientY - rect.top) / rect.height) * 100)),
+    });
+  };
+
+  const handleImageClick = (e) => {
+    e.stopPropagation();
+    if (zoom > 1) {
+      setZoom(1);
+    } else {
+      updateOrigin(e.clientX, e.clientY, e.currentTarget);
+      setZoom(CLICK_ZOOM);
+    }
+  };
+
+  const handleMouseMove = (e) => {
+    if (zoom > 1) updateOrigin(e.clientX, e.clientY, e.currentTarget);
+  };
+  const handleTouchMove = (e) => {
+    if (zoom > 1) updateOrigin(e.touches[0].clientX, e.touches[0].clientY, e.currentTarget);
+  };
+
+  const handleTouchStart = (e) => {
+    touchStartX.current = e.touches[0].clientX;
+  };
+  const handleTouchEnd = (e) => {
+    if (zoom > 1 || touchStartX.current === null) return;
+    const dx = e.changedTouches[0].clientX - touchStartX.current;
+    if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1);
+    touchStartX.current = null;
+  };
+
+  const handleWheel = (e) => changeZoom(e.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP);
+
+  const iconBtn = 'w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed';
+  const arrowBtn = 'absolute z-20 w-12 h-12 rounded-full bg-white/10 hover:bg-[#43B062] hover:text-black text-white flex items-center justify-center transition-colors';
+
+  // createPortal එකෙන් මේක කෙලින්ම body එකට යනවා (එතකොට z-index අවුල් එන්නේ නෑ)
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[99999] bg-black/95 backdrop-blur-sm flex flex-col"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${name} image viewer`}
+      onClick={onClose}
+    >
+      <div className="flex items-center justify-between px-4 sm:px-8 py-4 text-white" onClick={(e) => e.stopPropagation()}>
+        <div className="min-w-0">
+          <p className="font-semibold truncate">{name}</p>
+          <p className="text-xs text-gray-400">
+            {index + 1} / {total} · {slide.label} · {Math.round(zoom * 100)}%
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button aria-label="Zoom out" className={iconBtn} disabled={zoom <= MIN_ZOOM} onClick={() => changeZoom(-ZOOM_STEP)}>
+            <FiZoomOut size={18} />
+          </button>
+          <button aria-label="Zoom in" className={iconBtn} disabled={zoom >= MAX_ZOOM} onClick={() => changeZoom(ZOOM_STEP)}>
+            <FiZoomIn size={18} />
+          </button>
+          <button
+            aria-label="Close viewer"
+            onClick={onClose}
+            className="w-10 h-10 ml-2 rounded-full bg-white/10 hover:bg-[#43B062] hover:text-black flex items-center justify-center transition-colors"
+          >
+            <FiX size={20} />
+          </button>
+        </div>
+      </div>
+
+      <div className="flex-1 relative flex items-center justify-center min-h-0 px-4" onClick={onClose}>
+        <button
+          aria-label="Previous image"
+          className={`${arrowBtn} left-3 sm:left-8`}
+          onClick={(e) => { e.stopPropagation(); go(-1); }}
+        >
+          <FiChevronLeft size={24} />
+        </button>
+
+        <div
+          className="overflow-hidden rounded-xl"
+          onClick={handleImageClick}
+          onMouseMove={handleMouseMove}
+          onWheel={handleWheel}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+        >
+          <div style={{ transform: `scale(${slide.scale})`, transformOrigin: `${slide.x}% ${slide.y}%` }}>
+            <img
+              src={slide.src}
+              alt={`${name} - ${slide.label}`}
+              draggable={false}
+              className={`block max-h-[72vh] max-w-[92vw] object-contain select-none transition-transform duration-200 ease-out ${
+                zoom > 1 ? 'cursor-zoom-out' : 'cursor-zoom-in'
+              }`}
+              style={{ transform: `scale(${zoom})`, transformOrigin: `${origin.x}% ${origin.y}%` }}
+            />
+          </div>
+        </div>
+
+        <button
+          aria-label="Next image"
+          className={`${arrowBtn} right-3 sm:right-8`}
+          onClick={(e) => { e.stopPropagation(); go(1); }}
+        >
+          <FiChevronRight size={24} />
+        </button>
+      </div>
+
+      <div className="px-4 py-4 flex flex-col items-center gap-3" onClick={(e) => e.stopPropagation()}>
+        <div className="flex gap-3 overflow-x-auto max-w-full">
+          {slides.map((s, i) => (
+            <button
+              key={i}
+              aria-label={`Show image ${i + 1}`}
+              onClick={() => onChange(i)}
+              className={`w-16 h-16 shrink-0 rounded-xl overflow-hidden border-2 transition-all ${
+                i === index ? 'border-[#43B062]' : 'border-white/10 opacity-60 hover:opacity-100'
+              }`}
+            >
+              <SlideImage slide={s} alt="" className="w-full h-full object-cover" />
+            </button>
+          ))}
+        </div>
+        <p className="text-[11px] text-gray-500 text-center">
+          Click image to zoom · Scroll to adjust · ← → to switch · Esc to close
+        </p>
+      </div>
+    </div>,
+    document.body // මෙතන තමයි වෙනස
+  );
+}
+
+/* =====================================================================
+   PRODUCT GALLERY (main image + thumbnails)
+   ===================================================================== */
+
+function ImageGallery({ slides, name, status, setIsLightboxOpen }) {
+  const [index, setIndex] = useState(0);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const total = slides.length;
+
+  const next = () => setIndex((i) => (i + 1) % total);
+  const prev = () => setIndex((i) => (i - 1 + total) % total);
+
+  // Lightbox ඕපන් කරද්දී සහ ක්ලෝස් කරද්දී Navbar එක හයිඩ් කරන්න/පෙන්නන්න 
+  const handleOpen = () => {
+    setLightboxOpen(true);
+    setIsLightboxOpen(true);
+  };
+
+  const handleClose = () => {
+    setLightboxOpen(false);
+    setIsLightboxOpen(false);
+  };
+
+  const arrowCls = 'absolute top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/60 backdrop-blur-md flex items-center justify-center text-white opacity-0 group-hover:opacity-100 hover:bg-[#43B062] hover:text-black transition-all';
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div
+        role="button"
+        tabIndex={0}
+        aria-label="Open image viewer"
+        onClick={handleOpen}
+        onKeyDown={(e) => e.key === 'Enter' && handleOpen()}
+        className="bg-[#131313] border border-white/5 rounded-3xl overflow-hidden relative w-full aspect-square sm:aspect-[4/3] group shadow-2xl shadow-black/50 cursor-zoom-in focus:outline-none focus-visible:ring-2 focus-visible:ring-[#43B062]"
+      >
+        <div className="w-full h-full transition-transform duration-700 ease-in-out group-hover:scale-105">
+          <SlideImage slide={slides[index]} alt={name} className="w-full h-full object-cover object-center" />
+        </div>
+        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"></div>
+
+        <div className="absolute bottom-4 left-4 flex items-center gap-2 bg-black/60 backdrop-blur-md text-white text-xs font-medium px-3 py-1.5 rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+          <FiZoomIn /> Click to zoom
+        </div>
+
+        <div className="absolute top-5 right-5 z-10">
+          <span className={`px-4 py-2 rounded-full text-xs font-bold uppercase tracking-wider backdrop-blur-md shadow-lg ${status === 'Available' ? 'bg-[#43B062]/90 text-black shadow-[#43B062]/20' : 'bg-red-500/90 text-white shadow-red-500/20'}`}>
+            {status}
+          </span>
+        </div>
+
+        <button aria-label="Previous image" className={`${arrowCls} left-3`} onClick={(e) => { e.stopPropagation(); prev(); }}>
+          <FiChevronLeft size={20} />
+        </button>
+        <button aria-label="Next image" className={`${arrowCls} right-3`} onClick={(e) => { e.stopPropagation(); next(); }}>
+          <FiChevronRight size={20} />
+        </button>
+      </div>
+
+      <div className="flex gap-4 overflow-x-auto hide-scrollbar pb-1">
+        {slides.map((slide, i) => (
+          <button
+            key={i}
+            aria-label={`Show image ${i + 1}`}
+            onClick={() => setIndex(i)}
+            className={`w-20 h-20 sm:w-24 sm:h-24 shrink-0 bg-[#131313] rounded-2xl overflow-hidden cursor-pointer group border-2 transition-all duration-300 ${i === index ? 'border-[#43B062] shadow-[0_0_15px_rgba(67,176,98,0.2)]' : 'border-white/5 hover:border-white/20'}`}
+          >
+            <SlideImage slide={slide} alt={`${name} thumbnail ${i + 1}`} className={`w-full h-full object-cover ${i !== index ? 'opacity-60 group-hover:opacity-100' : ''}`} />
+          </button>
+        ))}
+      </div>
+
+      {lightboxOpen && (
+        <ImageLightbox
+          slides={slides}
+          index={index}
+          onChange={setIndex}
+          onClose={handleClose} // Lightbox එක ක්ලෝස් කරද්දී Navbar එක ආයේ පෙන්නනවා
+          name={name}
+        />
+      )}
+    </div>
+  );
+}
+
+/* =====================================================================
+   ITEM DETAILS PAGE
+   ===================================================================== */
+
 function ItemDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -41,6 +369,10 @@ function ItemDetails() {
 
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [dateErrors, setDateErrors] = useState({});
+  
+  // Navbar එක හයිඩ්/පෙන්නන්න ස්ටේට් එක
+  const [isLightboxOpen, setIsLightboxOpen] = useState(false);
 
   useEffect(() => {
     const fetchItemDetails = async () => {
@@ -48,15 +380,15 @@ function ItemDetails() {
         setLoading(true);
         const response = await axios.get(`${API_URL}/equipment`);
         const allEquipment = response.data;
-        
         const foundItem = allEquipment.find((eq) => eq._id === id);
-        
+
         if (foundItem) {
           setItem(foundItem);
-          const similar = allEquipment
-            .filter((eq) => eq.category === foundItem.category && eq._id !== id)
-            .slice(0, 4);
-          setSimilarItems(similar);
+          setSimilarItems(
+            allEquipment
+              .filter((eq) => eq.category === foundItem.category && eq._id !== id)
+              .slice(0, 4)
+          );
         } else {
           setError('Equipment not found.');
         }
@@ -71,23 +403,35 @@ function ItemDetails() {
     window.scrollTo(0, 0);
   }, [id]);
 
+  useEffect(() => {
+    const errors = {};
+    const today = new Date();
+    today.setHours(0, 0, 0, 0); 
+
+    if (startDate && new Date(startDate) < today) {
+      errors.startDate = 'Start date cannot be a past date.';
+    }
+    if (startDate && endDate && new Date(endDate) < new Date(startDate)) {
+      errors.endDate = 'End date cannot be before Start date.';
+    }
+    setDateErrors(errors);
+  }, [startDate, endDate]);
+
+  const slides = useMemo(() => (item ? buildGallery(item, getMainImage(item)) : []), [item]);
+
+  const canBook = item?.status === 'Available' && Object.keys(dateErrors).length === 0 && startDate && endDate;
+
   const handleBooking = () => {
+    if (Object.keys(dateErrors).length > 0) {
+      toast.error('Please fix the date errors before proceeding.');
+      return;
+    }
     if (!startDate || !endDate) {
       toast.error('Please select both Start and End dates.');
       return;
     }
-    if (new Date(startDate) > new Date(endDate)) {
-      toast.error('End date must be after Start date.');
-      return;
-    }
-
-    navigate('/book', { 
-      state: { 
-        equipmentId: item._id, 
-        equipment: item,
-        startDate,
-        endDate
-      } 
+    navigate('/book', {
+      state: { equipmentId: item._id, equipment: item, startDate, endDate },
     });
   };
 
@@ -110,181 +454,198 @@ function ItemDetails() {
     );
   }
 
-  return (
-    <div className="min-h-screen bg-[#0f0f0f] text-white font-sans flex flex-col relative">
-      <Navbar />
+  const dateInputCls = (hasError) =>
+    `w-full bg-[#0a0a0a] border rounded-xl py-3 px-4 text-sm text-white focus:outline-none transition-all [color-scheme:dark] cursor-pointer ${
+      hasError
+        ? 'border-red-500 focus:border-red-500 focus:shadow-[0_0_15px_rgba(239,68,68,0.15)]'
+        : 'border-[#2a2a2a] hover:border-[#43B062]/50 focus:border-[#43B062] focus:shadow-[0_0_15px_rgba(67,176,98,0.15)]'
+    }`;
 
-      <div className="pt-28 pb-16 w-full max-w-[1700px] mx-auto px-4 sm:px-6 lg:px-8 flex-grow">
-        
-        {/* Breadcrumbs - UPDATED: Category is now a Link */}
-        <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 mb-6 font-medium">
+  return (
+    <div className="min-h-screen bg-[#0f0f0f] text-white font-sans flex flex-col relative overflow-hidden">
+      <div className="absolute top-0 left-1/4 w-[500px] h-[500px] bg-[#43B062] rounded-full blur-[150px] opacity-[0.07] pointer-events-none"></div>
+
+      {/* Lightbox එක ඕපන් වෙලා නැත්නම් විතරක් Navbar එක පෙන්නන්න */}
+      {!isLightboxOpen && <Navbar />}
+
+      <div className="pt-32 pb-24 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex-grow relative z-10">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 mb-8 font-medium tracking-wide uppercase">
           <Link to="/" className="hover:text-white transition-colors">Home</Link>
           <span>/</span>
           <Link to="/catalog" className="hover:text-white transition-colors">Catalog</Link>
           <span>/</span>
-          <Link 
-            to={`/catalog?category=${encodeURIComponent(item.category)}`} 
+          <Link
+            to={`/catalog?category=${encodeURIComponent(item.category)}`}
             className="hover:text-[#43B062] transition-colors cursor-pointer"
           >
             {item.category}
           </Link>
           <span>/</span>
-          <span className="text-[#43B062]">{item.name}</span>
+          <span className="text-[#43B062] truncate max-w-[200px]">{item.name}</span>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
-          
-          {/* Left Side - Image Gallery */}
-          <div className="lg:col-span-5 flex flex-col gap-4">
-            <div className="bg-[#131313] border border-[#2a2a2a] rounded-2xl overflow-hidden relative w-full h-[300px] sm:h-[400px] group cursor-pointer shadow-2xl shadow-black/50">
-              <img
-                src={item.imageUrl || imageMap[item.name] || DEFAULT_IMAGE}
-                alt={item.name}
-                className="w-full h-full object-cover object-center transition-transform duration-700 ease-in-out group-hover:scale-105"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
-              <div className="absolute top-4 right-4 z-10">
-                <span className={`px-3 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider backdrop-blur-md shadow-lg ${item.status === 'Available' ? 'bg-[#43B062]/90 text-black' : 'bg-red-500/90 text-white'}`}>
-                  {item.status}
-                </span>
-              </div>
-            </div>
-            
-            {/* Thumbnails */}
-            <div className="flex gap-3 overflow-x-auto hide-scrollbar pb-1">
-               <div className="w-16 h-16 sm:w-20 sm:h-20 shrink-0 bg-[#131313] border-2 border-[#43B062] rounded-lg overflow-hidden cursor-pointer group shadow-[0_0_15px_rgba(67,176,98,0.2)]">
-                  <img src={item.imageUrl || imageMap[item.name] || DEFAULT_IMAGE} alt="thumb1" className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
-               </div>
-               <div className="w-16 h-16 sm:w-20 sm:h-20 shrink-0 bg-[#131313] border border-[#2a2a2a] rounded-lg overflow-hidden cursor-pointer hover:border-gray-500 transition-colors group">
-                  <img src={item.imageUrl || imageMap[item.name] || DEFAULT_IMAGE} alt="thumb2" className="w-full h-full object-cover opacity-60 group-hover:opacity-100 transition-all duration-500 group-hover:scale-110" />
-               </div>
-               <div className="w-16 h-16 sm:w-20 sm:h-20 shrink-0 bg-[#131313] border border-[#2a2a2a] rounded-lg overflow-hidden cursor-pointer hover:border-gray-500 transition-colors group">
-                  <img src={item.imageUrl || imageMap[item.name] || DEFAULT_IMAGE} alt="thumb3" className="w-full h-full object-cover opacity-60 group-hover:opacity-100 transition-all duration-500 group-hover:scale-110" />
-               </div>
-            </div>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
+          <div className="lg:col-span-6">
+            <ImageGallery 
+              key={item._id} 
+              slides={slides} 
+              name={item.name} 
+              status={item.status} 
+              setIsLightboxOpen={setIsLightboxOpen} // මේකෙන් තමයි Navbar එක හයිඩ් කරන්නේ
+            />
           </div>
 
-          {/* Right Side - Details */}
-          <div className="lg:col-span-7 flex flex-col pt-1">
-            <div className="flex flex-col md:flex-row md:justify-between md:items-start gap-4 mb-2">
-              <h1 className="text-3xl md:text-4xl lg:text-5xl font-extrabold text-white leading-tight tracking-tight">{item.name}</h1>
-              <span className="inline-block text-[#43B062] text-[10px] md:text-xs font-bold bg-[#43B062]/10 px-3 py-1.5 rounded-lg border border-[#43B062]/30 uppercase tracking-widest whitespace-nowrap mt-1 md:mt-0 shadow-[0_0_10px_rgba(67,176,98,0.1)]">
+          <div className="lg:col-span-6 flex flex-col pt-2">
+            <div className="mb-4">
+              <span className="inline-block text-[#43B062] text-[10px] font-bold bg-[#43B062]/10 px-3 py-1.5 rounded-lg border border-[#43B062]/30 uppercase tracking-widest mb-3 shadow-[0_0_10px_rgba(67,176,98,0.1)]">
                 {item.category}
               </span>
-            </div>
-            
-            <p className="text-gray-400 text-sm mb-4 font-medium">Item Code: <span className="text-gray-300">{item.equipmentCode}</span></p>
-            
-            <div className="mb-6">
-              <p className="text-[#43B062] text-4xl md:text-5xl font-black inline-block drop-shadow-[0_0_15px_rgba(67,176,98,0.3)]">
-                LKR {item.dailyRate.toLocaleString()} <span className="text-gray-500 text-xl font-medium tracking-normal">/ day</span>
-              </p>
+              <h1 className="text-3xl md:text-4xl lg:text-5xl font-serif text-white leading-tight">{item.name}</h1>
             </div>
 
-            <p className="text-gray-400 text-sm md:text-base leading-relaxed mb-8 pb-6 border-b border-[#2a2a2a]">
-              {item.description || "High-quality rental equipment. Fully tested, tuned, and ready for your next gig or studio session. Experience premium sound with our top-tier gear."}
+            <p className="text-gray-400 text-sm mb-6 font-medium">
+              Item Code: <span className="text-gray-300 font-mono bg-white/5 px-2 py-1 rounded">{item.equipmentCode}</span>
             </p>
 
-            {/* Select Dates & Book Section */}
-            <div className="mb-8 bg-[#151515] border border-[#2a2a2a] p-5 lg:p-6 rounded-2xl shadow-2xl shadow-black/50">
-              <h3 className="text-white text-base md:text-lg font-bold mb-4 flex items-center gap-2">
-                <FiCalendar className="text-[#43B062]" /> Select Rental Dates
-              </h3>
-              
-              <div className="flex flex-col sm:flex-row gap-4 items-end">
-                <div className="flex-1 w-full">
-                  <label className="text-[11px] text-gray-400 mb-1.5 block uppercase tracking-wider font-bold">Start Date</label>
-                  <input 
-                    type="date" 
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                    className="w-full bg-[#0a0a0a] border border-[#333] rounded-lg py-3 px-4 text-sm text-white focus:outline-none focus:border-[#43B062] focus:ring-1 focus:ring-[#43B062]/30 transition-all [color-scheme:dark] cursor-pointer hover:border-gray-500"
-                  />
+            <div className="mb-6 flex items-baseline gap-2">
+              <p className="text-[#43B062] text-4xl md:text-5xl font-black drop-shadow-[0_0_15px_rgba(67,176,98,0.2)]">
+                LKR {item.dailyRate.toLocaleString()}
+              </p>
+              <span className="text-gray-500 text-lg font-medium">/ day</span>
+            </div>
+
+            <p className="text-gray-400 text-sm md:text-base leading-relaxed mb-8 pb-8 border-b border-white/10">
+              {item.description || 'High-quality rental equipment. Fully tested, tuned, and ready for your next gig or studio session. Experience premium sound with our top-tier gear.'}
+            </p>
+
+            <div className="bg-[#131313]/80 backdrop-blur-xl border border-white/10 p-6 lg:p-8 rounded-3xl shadow-2xl relative overflow-hidden">
+              <div className="absolute -top-10 -right-10 w-32 h-32 bg-[#43B062] blur-[60px] opacity-20 pointer-events-none"></div>
+
+              <h3 className="text-white text-lg font-bold mb-6 flex items-center gap-3">
+                <div className="w-8 h-8 rounded-full bg-[#43B062]/10 flex items-center justify-center">
+                  <FiCalendar className="text-[#43B062]" />
                 </div>
-                
+                Select Rental Dates
+              </h3>
+
+              <div className="flex flex-col sm:flex-row gap-4 items-start mb-6">
                 <div className="flex-1 w-full">
-                  <label className="text-[11px] text-gray-400 mb-1.5 block uppercase tracking-wider font-bold">End Date</label>
-                  <input 
-                    type="date" 
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                    className="w-full bg-[#0a0a0a] border border-[#333] rounded-lg py-3 px-4 text-sm text-white focus:outline-none focus:border-[#43B062] focus:ring-1 focus:ring-[#43B062]/30 transition-all [color-scheme:dark] cursor-pointer hover:border-gray-500"
+                  <label className="text-[11px] text-gray-400 mb-2 block uppercase tracking-wider font-bold">Start Date</label>
+                  <input
+                    type="date"
+                    value={startDate}
+                    min={getTodayString()}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className={dateInputCls(dateErrors.startDate)}
                   />
+                  {dateErrors.startDate && (
+                    <p className="text-red-500 text-[11px] mt-1.5 flex items-center gap-1">
+                      <FiAlertCircle /> {dateErrors.startDate}
+                    </p>
+                  )}
                 </div>
 
-                <div className="w-full sm:w-auto mt-2 sm:mt-0">
-                  <button
-                    onClick={handleBooking}
-                    disabled={item.status !== 'Available'}
-                    className={`w-full sm:px-8 py-3 rounded-lg font-bold text-sm transition-all duration-300 ${
-                      item.status === 'Available'
-                        ? 'bg-gradient-to-r from-[#43B062] to-[#2d8745] text-black hover:from-[#4cd674] hover:to-[#36a154] shadow-[0_0_15px_rgba(67,176,98,0.3)] hover:shadow-[0_0_25px_rgba(67,176,98,0.5)] hover:-translate-y-0.5'
-                        : 'bg-[#2a2a2a] text-gray-500 cursor-not-allowed'
-                    }`}
-                  >
-                    {item.status === 'Available' ? 'Book Now' : 'Unavailable'}
-                  </button>
+                <div className="flex-1 w-full">
+                  <label className="text-[11px] text-gray-400 mb-2 block uppercase tracking-wider font-bold">End Date</label>
+                  <input
+                    type="date"
+                    value={endDate}
+                    min={startDate || getTodayString()}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    className={dateInputCls(dateErrors.endDate)}
+                  />
+                  {dateErrors.endDate && (
+                    <p className="text-red-500 text-[11px] mt-1.5 flex items-center gap-1">
+                      <FiAlertCircle /> {dateErrors.endDate}
+                    </p>
+                  )}
                 </div>
               </div>
-              
-              <div className="mt-4 flex items-center gap-2">
-                <FiShield className="text-[#43B062] text-sm" />
-                <p className="text-gray-400 text-[11px] font-medium">
-                  Includes LKR {item.securityDeposit?.toLocaleString() || '5,000'} refundable security deposit.
+
+              <button
+                onClick={handleBooking}
+                disabled={!canBook}
+                className={`group w-full relative overflow-hidden py-4 rounded-xl font-bold text-base transition-all duration-300 flex items-center justify-center gap-2 ${
+                  canBook
+                    ? 'bg-[#43B062] text-black hover:bg-[#369a50] hover:-translate-y-0.5 hover:shadow-[0_10px_20px_-10px_rgba(67,176,98,0.6)]'
+                    : 'bg-[#2a2a2a] text-gray-500 cursor-not-allowed'
+                }`}
+              >
+                <span className="relative z-10 flex items-center gap-2">
+                  {item.status !== 'Available' ? 'Unavailable' : 'Book Now'}
+                  {canBook && <FiArrowRight className="group-hover:translate-x-1 transition-transform" />}
+                </span>
+                {canBook && (
+                  <div className="absolute inset-0 h-full w-full bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full group-hover:animate-[shimmer_1.5s_infinite]"></div>
+                )}
+              </button>
+
+              <div className="mt-5 flex items-start gap-2 bg-[#0a0a0a] p-3 rounded-lg border border-white/5">
+                <FiShield className="text-[#43B062] text-sm shrink-0 mt-0.5" />
+                <p className="text-gray-400 text-[11px] leading-relaxed">
+                  Includes LKR {item.securityDeposit?.toLocaleString() || '5,000'} refundable security deposit. Payment is collected upon pickup.
                 </p>
               </div>
             </div>
 
-            {/* Features Section */}
-            <div className="pt-1">
-              <h3 className="text-white font-bold mb-4 text-lg">What's Included & Features</h3>
+            <div className="pt-10">
+              <h3 className="text-white font-bold mb-5 text-lg">What's Included & Features</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm text-gray-300">
-                <div className="flex items-center gap-2 bg-[#151515] p-3 rounded-lg border border-[#2a2a2a]"><FiCheck className="text-[#43B062] text-base shrink-0" /> Includes deluxe hard case</div>
-                <div className="flex items-center gap-2 bg-[#151515] p-3 rounded-lg border border-[#2a2a2a]"><FiCheck className="text-[#43B062] text-base shrink-0" /> Instrument cable included</div>
-                <div className="flex items-center gap-2 bg-[#151515] p-3 rounded-lg border border-[#2a2a2a]"><FiCheck className="text-[#43B062] text-base shrink-0" /> Fresh strings installed</div>
-                <div className="flex items-center gap-2 bg-[#151515] p-3 rounded-lg border border-[#2a2a2a]"><FiCheck className="text-[#43B062] text-base shrink-0" /> Fully tested & tuned</div>
+                {['Includes deluxe hard case', 'Instrument cable included', 'Fresh strings installed', 'Fully tested & tuned'].map((feature) => (
+                  <div key={feature} className="flex items-center gap-3 bg-[#131313]/50 p-3.5 rounded-xl border border-white/5 hover:border-[#43B062]/30 transition-colors">
+                    <div className="w-5 h-5 rounded-full bg-[#43B062]/10 flex items-center justify-center shrink-0">
+                      <FiCheck className="text-[#43B062] text-xs" />
+                    </div>
+                    <span className="font-medium">{feature}</span>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
         </div>
 
-        {/* Similar Gear Section */}
         {similarItems.length > 0 && (
-          <div className="mt-16 pt-10 border-t border-[#2a2a2a]">
-            <div className="flex justify-between items-end mb-6">
-              <h2 className="text-xl md:text-2xl font-bold text-white">Similar Gear You May Like</h2>
-              <Link to="/catalog" className="text-[#43B062] hover:text-[#369a50] text-sm font-medium flex items-center gap-1 transition-colors">
+          <div className="mt-24 pt-12 border-t border-white/10">
+            <div className="flex justify-between items-end mb-8">
+              <div>
+                <h2 className="text-2xl md:text-3xl font-serif text-white mb-2">Similar Gear You May Like</h2>
+                <p className="text-gray-400 text-sm">Explore more equipment from the {item.category} category.</p>
+              </div>
+              <Link to="/catalog" className="text-[#43B062] hover:text-[#369a50] text-sm font-bold flex items-center gap-1 transition-colors mb-1 uppercase tracking-wider">
                 View All <FiChevronRight />
               </Link>
             </div>
-            
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 lg:gap-6">
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
               {similarItems.map((simItem) => (
-                <div 
+                <div
                   key={simItem._id}
                   onClick={() => navigate(`/equipment/${simItem._id}`)}
-                  className="bg-[#151515] border border-[#2a2a2a] rounded-xl overflow-hidden cursor-pointer group hover:border-[#43B062]/60 transition-all duration-500 hover:-translate-y-1 hover:shadow-[0_10px_30px_rgba(67,176,98,0.1)]"
+                  className="bg-[#131313] border border-white/5 rounded-2xl overflow-hidden cursor-pointer group hover:border-[#43B062]/50 transition-all duration-500 hover:-translate-y-2 hover:shadow-[0_15px_30px_rgba(67,176,98,0.1)]"
                 >
                   <div className="aspect-[4/3] bg-[#1a1a1a] overflow-hidden relative">
                     <img
-                      src={simItem.imageUrl || imageMap[simItem.name] || DEFAULT_IMAGE}
+                      src={getMainImage(simItem)}
                       alt={simItem.name}
                       className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700 ease-out"
                     />
-                    <div className="absolute inset-0 bg-black/20 group-hover:bg-transparent transition-colors duration-500"></div>
+                    <div className="absolute inset-0 bg-black/10 group-hover:bg-transparent transition-colors duration-500"></div>
                   </div>
-                  <div className="p-3 lg:p-4">
-                    <h4 className="text-white font-bold text-xs lg:text-sm line-clamp-1 mb-1 group-hover:text-[#43B062] transition-colors">{simItem.name}</h4>
-                    <p className="text-[#43B062] font-black text-sm lg:text-base">
-                      LKR {simItem.dailyRate.toLocaleString()} <span className="text-gray-500 font-medium text-[10px] lg:text-xs">/ day</span>
-                    </p>
+                  <div className="p-5">
+                    <p className="text-[#43B062] text-[10px] font-bold uppercase tracking-wider mb-2">{simItem.category}</p>
+                    <h4 className="text-white font-semibold text-sm line-clamp-2 mb-3 group-hover:text-[#43B062] transition-colors leading-snug">
+                      {simItem.name}
+                    </h4>
+                    <div className="pt-3 border-t border-white/5 flex items-center justify-between">
+                      <p className="text-white font-black text-base">LKR {simItem.dailyRate.toLocaleString()}</p>
+                      <span className="text-[#43B062] text-xs font-medium bg-[#43B062]/10 px-2 py-1 rounded">Book</span>
+                    </div>
                   </div>
                 </div>
               ))}
             </div>
           </div>
         )}
-
       </div>
 
       <Footer />

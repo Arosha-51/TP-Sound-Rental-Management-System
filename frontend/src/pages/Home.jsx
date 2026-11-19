@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { FiChevronRight, FiSend, FiClock, FiPhone, FiMapPin } from 'react-icons/fi';
+import { FiChevronRight, FiSend, FiClock, FiPhone, FiMapPin, FiChevronDown } from 'react-icons/fi';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 
@@ -36,6 +36,20 @@ function Home() {
   const location = useLocation();
   const [equipment, setEquipment] = useState([]);
   const [loading, setLoading] = useState(true);
+  
+  const [openFaq, setOpenFaq] = useState(null);
+
+  const faqs = [
+    { q: "How do I make a booking?", a: "Simply browse our catalog, select the gear you need, choose your dates, and click 'Book Now'. We will review your request and confirm availability." },
+    { q: "What is the security deposit policy?", a: "A standard refundable security deposit is required upon check-out. This amount varies based on the equipment and will be fully refunded upon return, minus any late fees or damage charges." },
+    { q: "Can I extend my rental period?", a: "Yes, you can extend your rental period subject to equipment availability. Please contact us at least 24 hours before your return date to arrange an extension." },
+    { q: "Do you offer delivery services?", a: "Currently, we operate on a pick-up basis from our location in Kuruwita. However, for large event packages, please contact us directly to discuss possible delivery arrangements." },
+    { q: "What happens if the equipment is damaged?", a: "Any damage will be assessed upon return. Repair or replacement costs will be deducted from your security deposit. If the cost exceeds the deposit, you will be billed for the difference." }
+  ];
+
+  const toggleFaq = (index) => {
+    setOpenFaq(openFaq === index ? null : index);
+  };
 
   useEffect(() => {
     const fetchEquipment = async () => {
@@ -52,18 +66,17 @@ function Home() {
   }, []);
 
   useEffect(() => {
-    if (location.state?.scrollTo) {
-      setTimeout(() => {
+    if (location.state?.scrollTo && !loading) {
+      const timer = setTimeout(() => {
         const element = document.getElementById(location.state.scrollTo);
         if (element) {
-          const yOffset = -80; 
-          const y = element.getBoundingClientRect().top + window.pageYOffset + yOffset;
-          window.scrollTo({ top: y, behavior: 'smooth' });
+          element.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
         window.history.replaceState({}, document.title);
-      }, 100);
+      }, 300);
+      return () => clearTimeout(timer);
     }
-  }, [location.state]);
+  }, [location.state, loading]);
 
   useEffect(() => {
     const observer = new IntersectionObserver((entries) => {
@@ -76,14 +89,12 @@ function Home() {
 
     document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
     return () => observer.disconnect();
-  }, [equipment]);
+  }, [equipment, openFaq]);
 
   const scrollToSection = (id) => {
     const element = document.getElementById(id);
     if (element) {
-      const yOffset = -80; 
-      const y = element.getBoundingClientRect().top + window.pageYOffset + yOffset;
-      window.scrollTo({ top: y, behavior: 'smooth' });
+      element.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   };
 
@@ -100,7 +111,7 @@ function Home() {
         <div className="absolute inset-0 bg-gradient-to-r from-[#0f0f0f] via-[#0f0f0f]/80 to-transparent"></div>
         
         <div className="relative z-10 max-w-7xl mx-auto px-6 w-full flex flex-col justify-center py-20 reveal">
-          <h2 className="text-4xl sm:text-5xl md:text-7xl font-extrabold leading-tight mb-6 text-white tracking-tight">
+          <h2 className="text-4xl sm:text-5xl md:text-7xl font-serif font-normal leading-tight mb-6 text-white tracking-tight">
             Rent Premium <br/>
             <span className="text-[#43B062]">Musical Gear</span><br/>
             for Your Next Gig
@@ -128,14 +139,14 @@ function Home() {
       </section>
 
       {/* CATALOG PREVIEW SECTION */}
-      <section id="catalog-preview" className="min-h-screen pt-28 pb-12 flex flex-col justify-center bg-[#0f0f0f] relative">
+      <section id="catalog-preview" className="min-h-screen pt-32 pb-12 flex flex-col justify-center bg-[#0f0f0f] relative">
         <div className="max-w-7xl mx-auto px-6 w-full">
           <div className="text-center mb-8 reveal">
             <span className="font-['Dancing_Script'] text-3xl md:text-4xl text-[#43B062] mb-2 block tracking-wide">
               Our Collection
             </span>
-            <h2 className="text-3xl md:text-4xl font-bold text-white mb-2">Featured Gear</h2>
-            <p className="text-gray-400">Explore our most popular rental equipment.</p>
+            <h2 className="text-3xl md:text-4xl font-serif font-normal text-white mb-3">Featured Gear</h2>
+            <p className="text-gray-400 text-base">Explore our most popular rental equipment.</p>
           </div>
 
           {loading ? (
@@ -148,7 +159,7 @@ function Home() {
                     key={item._id} 
                     className={`bg-[#131313] border border-[#2a2a2a] rounded-xl overflow-hidden group hover:border-[#43B062]/50 transition-all duration-700 flex flex-col hover:-translate-y-2 reveal delay-${(index % 4) * 100}`}
                   >
-                    <div className="relative h-44 bg-[#1a1a1a] overflow-hidden">
+                    <div className="relative h-36 bg-[#1a1a1a] overflow-hidden">
                       <img
                         src={item.imageUrl || imageMap[item.name] || 'https://via.placeholder.com/400x300?text=No+Image'}
                         alt={item.name}
@@ -156,13 +167,13 @@ function Home() {
                       />
                     </div>
                     <div className="p-4 flex flex-col flex-1">
-                      <p className="text-[#43B062] text-xs font-medium mb-1">{item.category}</p>
-                      <h3 className="text-white font-semibold text-base mb-3 line-clamp-2">{item.name}</h3>
+                      <p className="text-[#43B062] text-[11px] font-medium mb-1">{item.category}</p>
+                      <h3 className="text-white font-semibold text-sm mb-2 line-clamp-2">{item.name}</h3>
                       <div className="mt-auto pt-3 border-t border-[#2a2a2a]">
-                        <p className="text-[#43B062] font-semibold text-lg mb-3">LKR {item.dailyRate.toLocaleString()} <span className="text-gray-500 text-xs font-normal">/ day</span></p>
+                        <p className="text-[#43B062] font-semibold text-base mb-3">LKR {item.dailyRate.toLocaleString()} <span className="text-gray-500 text-[10px] font-normal">/ day</span></p>
                         <button
                           onClick={() => navigate('/book', { state: { equipmentId: item._id, equipment: item } })}
-                          className="w-full py-2.5 rounded-lg bg-[#43B062] text-black font-medium text-sm hover:bg-[#369a50] transition-all duration-300 hover:shadow-[0_5px_15px_rgba(67,176,98,0.4)]"
+                          className="w-full py-2 rounded-lg bg-[#43B062] text-black font-medium text-xs hover:bg-[#369a50] transition-all duration-300 hover:shadow-[0_5px_15px_rgba(67,176,98,0.4)]"
                         >
                           Book Now
                         </button>
@@ -175,7 +186,7 @@ function Home() {
               <div className="mt-8 flex justify-center reveal delay-200">
                 <button 
                   onClick={() => navigate('/catalog')}
-                  className="bg-[#43B062] text-black font-bold px-8 py-3 rounded-full transition-all duration-300 hover:bg-[#369a50] hover:-translate-y-1 hover:shadow-[0_15px_25px_-10px_rgba(67,176,98,0.6)] flex items-center gap-2 text-sm"
+                  className="bg-[#43B062] text-black font-bold px-8 py-2.5 rounded-full transition-all duration-300 hover:bg-[#369a50] hover:-translate-y-1 hover:shadow-[0_15px_25px_-10px_rgba(67,176,98,0.6)] flex items-center gap-2 text-sm"
                 >
                   View Full Catalog <FiChevronRight size={18} />
                 </button>
@@ -186,13 +197,13 @@ function Home() {
       </section>
 
       {/* ABOUT US SECTION */}
-      <section id="about" className="min-h-screen pt-28 pb-12 flex flex-col justify-center bg-[#0a0a0a] border-y border-[#2a2a2a] relative">
+      <section id="about" className="min-h-screen pt-32 pb-12 flex flex-col justify-center bg-[#0a0a0a] border-y border-[#2a2a2a] relative">
         <div className="max-w-7xl mx-auto px-6 grid grid-cols-1 lg:grid-cols-2 gap-12 items-center w-full">
           <div className="reveal">
             <span className="font-['Dancing_Script'] text-3xl md:text-4xl text-[#43B062] mb-2 block tracking-wide">
               Who We Are
             </span>
-            <h3 className="text-3xl md:text-5xl font-bold text-white mb-6 leading-tight">Your Trusted Gear Partner</h3>
+            <h3 className="text-3xl md:text-5xl font-serif font-normal text-white mb-6 leading-tight">Your Trusted Gear Partner</h3>
             <p className="text-gray-400 mb-8 leading-relaxed text-lg">
               Serving musicians, event organizers, and artists in Kuruwita and beyond since 2020. At T.P. Sound & Musical Gear Rentals, we provide top-tier audio equipment, backlines, and instruments to bring your events to life.
             </p>
@@ -211,40 +222,81 @@ function Home() {
             </div>
           </div>
           
-          {/* Image with Smooth Zoom In Effect & Reduced Glow */}
           <div className="relative reveal delay-200 group">
-            {/* Reduced Animated Glow Background */}
             <div className="absolute -inset-2 bg-gradient-to-r from-[#43B062] to-emerald-600 rounded-2xl blur-md opacity-10 group-hover:opacity-20 transition-all duration-700"></div>
-            
-            {/* Image Container with Smooth Zoom */}
             <div className="relative rounded-2xl border border-[#2a2a2a] overflow-hidden w-full h-[450px] transition-transform duration-700 ease-out group-hover:scale-[1.02] shadow-xl group-hover:shadow-[0_20px_40px_-10px_rgba(67,176,98,0.2)]">
               <img 
                 src={whoweareImg} 
                 alt="About TP Sound" 
                 className="w-full h-full object-cover transition-transform duration-1000 ease-out group-hover:scale-110"
               />
-              {/* Shimmer Effect Overlay */}
               <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/10 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-1000 ease-out pointer-events-none"></div>
             </div>
           </div>
-          
+        </div>
+      </section>
+
+      {/* FAQ SECTION */}
+      <section id="faq" className="min-h-screen pt-32 pb-12 flex flex-col justify-center bg-[#0f0f0f] relative">
+        <div className="max-w-4xl mx-auto px-6 w-full">
+          <div className="text-center mb-8 reveal">
+            <span className="font-['Dancing_Script'] text-3xl md:text-4xl text-[#43B062] mb-1 block tracking-wide">
+              Got Questions?
+            </span>
+            <h2 className="text-2xl md:text-3xl font-serif font-normal text-white mb-2">Frequently Asked Questions</h2>
+            <p className="text-gray-400 max-w-xl mx-auto text-xs md:text-sm">Find quick answers to common questions about our rental process and policies.</p>
+          </div>
+
+          <div className="space-y-3 reveal delay-100">
+            {faqs.map((faq, index) => (
+              <div 
+                key={index} 
+                className={`bg-[#131313] border rounded-lg overflow-hidden transition-all duration-300 ${openFaq === index ? 'border-[#43B062]/50 shadow-[0_0_15px_rgba(67,176,98,0.1)]' : 'border-[#2a2a2a] hover:border-gray-600'}`}
+              >
+                <button 
+                  onClick={() => toggleFaq(index)}
+                  className="w-full flex justify-between items-center p-4 text-left focus:outline-none"
+                >
+                  <span className={`font-medium text-sm md:text-base transition-colors duration-300 ${openFaq === index ? 'text-[#43B062]' : 'text-gray-200'}`}>
+                    {faq.q}
+                  </span>
+                  
+                  <div className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 transition-all duration-300 ${openFaq === index ? 'bg-[#43B062] text-black' : 'bg-[#1a1a1a] text-gray-400'}`}>
+                    <FiChevronDown 
+                      size={16} 
+                      className={`transition-transform duration-300 ${openFaq === index ? 'rotate-180' : ''}`} 
+                    />
+                  </div>
+                </button>
+                
+                <div 
+                  className={`overflow-hidden transition-all duration-300 ease-in-out ${openFaq === index ? 'max-h-[500px] opacity-100' : 'max-h-0 opacity-0'}`}
+                >
+                  <div className="p-4 pt-0 text-gray-400 text-xs md:text-sm leading-relaxed border-t border-[#2a2a2a]/50 mt-1">
+                    {faq.a}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 
       {/* CONTACT US SECTION */}
-      <section id="contact" className="min-h-screen pt-28 pb-12 flex flex-col justify-center bg-[#0f0f0f] relative">
+      <section id="contact" className="min-h-screen pt-32 pb-12 flex flex-col justify-center bg-[#0a0a0a] border-t border-[#2a2a2a] relative">
         <div className="max-w-5xl mx-auto px-6 w-full">
-          <div className="text-center mb-6 reveal">
+          <div className="text-center mb-8 reveal">
             <span className="font-['Dancing_Script'] text-2xl md:text-3xl text-[#43B062] mb-1 block tracking-wide">
               Contact Us
             </span>
-            <h2 className="text-2xl md:text-3xl font-bold text-white mb-2">Get in Touch</h2>
+            {/* මෙතන "Get in Touch" එකේ අකුරු ලොකු කළා */}
+            <h2 className="text-3xl md:text-4xl font-serif font-normal text-white mb-3">Get in Touch</h2>
             <p className="text-gray-400 max-w-xl mx-auto text-sm">Have questions about our gear or need a custom quote for your event? Reach out to us.</p>
           </div>
           
           <div className="bg-[#131313] border border-[#2a2a2a] rounded-2xl overflow-hidden flex flex-col md:flex-row shadow-xl reveal delay-100">
             
-            <div className="bg-[#0a0a0a] p-8 md:w-2/5 border-b md:border-b-0 md:border-r border-[#2a2a2a] relative overflow-hidden flex flex-col justify-center">
+            <div className="bg-[#0f0f0f] p-8 md:w-2/5 border-b md:border-b-0 md:border-r border-[#2a2a2a] relative overflow-hidden flex flex-col justify-center">
               <div className="absolute top-0 right-0 w-32 h-32 bg-[#43B062] rounded-full blur-[80px] opacity-10"></div>
               
               <h3 className="text-xl font-bold text-white mb-2">Contact Info</h3>
@@ -293,7 +345,7 @@ function Home() {
                     <input 
                       type="text" 
                       placeholder="John Doe" 
-                      className="w-full bg-[#0a0a0a] border border-[#2a2a2a] rounded-md p-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#43B062] transition-colors duration-300" 
+                      className="w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-md p-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#43B062] transition-colors duration-300" 
                     />
                   </div>
                   <div>
@@ -301,7 +353,7 @@ function Home() {
                     <input 
                       type="tel" 
                       placeholder="+94 77 000 0000" 
-                      className="w-full bg-[#0a0a0a] border border-[#2a2a2a] rounded-md p-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#43B062] transition-colors duration-300" 
+                      className="w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-md p-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#43B062] transition-colors duration-300" 
                     />
                   </div>
                 </div>
@@ -311,7 +363,7 @@ function Home() {
                   <input 
                     type="email" 
                     placeholder="you@example.com" 
-                    className="w-full bg-[#0a0a0a] border border-[#2a2a2a] rounded-md p-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#43B062] transition-colors duration-300" 
+                    className="w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-md p-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#43B062] transition-colors duration-300" 
                   />
                 </div>
                 
@@ -320,7 +372,7 @@ function Home() {
                   <textarea 
                     rows="2" 
                     placeholder="Write your message here..." 
-                    className="w-full bg-[#0a0a0a] border border-[#2a2a2a] rounded-md p-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#43B062] transition-colors duration-300 resize-none"
+                    className="w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-md p-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#43B062] transition-colors duration-300 resize-none"
                   ></textarea>
                 </div>
                 

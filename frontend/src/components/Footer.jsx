@@ -1,10 +1,11 @@
 import { useState, useRef, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom'; // useLocation එකතු කළා
 import logo from '../assets/Logo.png';
 import { FiMapPin, FiPhone, FiMail, FiX } from 'react-icons/fi';
 
 function Footer() {
   const navigate = useNavigate();
+  const location = useLocation(); // දැනට ඉන්න පේජ් එක බලන්න
   const [activeModal, setActiveModal] = useState(null);
   
   // --- Animation States ---
@@ -225,7 +226,14 @@ function Footer() {
                 <li>
                   <Link 
                     to="/" 
-                    onClick={(e) => handleItemClick(e, 'link-home')}
+                    onClick={(e) => {
+                      handleItemClick(e, 'link-home');
+                      // මෙතන තමයි වෙනස. අපි දැනටමත් Home එකේ ඉන්නවා නම් විතරක් උඩට ස්ක්‍රෝල් වෙන්න.
+                      if (location.pathname === '/') {
+                        e.preventDefault(); // Link එකේ default වැඩේ නවත්තනවා
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }
+                    }}
                     className={`text-gray-400 text-sm hover:text-[#43B062] transition-colors ${clickedId === 'link-home' ? 'animate-click text-[#43B062]' : ''}`}
                   >
                     Home
