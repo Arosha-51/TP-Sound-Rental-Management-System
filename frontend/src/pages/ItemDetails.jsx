@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { createPortal } from 'react-dom'; // Lightbox එක body එකට render කරන්න
+import { createPortal } from 'react-dom';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import axios from 'axios';
 import {
@@ -16,9 +16,10 @@ import {
 } from 'react-icons/fi';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
+import Loader from '../components/Loader';
 import toast from 'react-hot-toast';
 
-// Local fallback images (used when the equipment has no uploaded imageUrl)
+// Image imports (Fallbacks)
 import maxtoneDrumKit from '../assets/Gear_Maxtone_Drum_Kit.jpg';
 import blackLesPaul from '../assets/Gear_Black_LesPaul_Guitar.jpg';
 import korgMixer from '../assets/Gear_KORG_KMX8_Mixer.jpg';
@@ -51,9 +52,142 @@ const getTodayString = () => {
 };
 
 /* =====================================================================
+   GLOBAL KEYFRAMES (scroll reveal animations)
+   ===================================================================== */
+if (typeof document !== 'undefined' && !document.getElementById('tp-itemdetails-anim-styles')) {
+  const style = document.createElement('style');
+  style.id = 'tp-itemdetails-anim-styles';
+  style.innerHTML = `
+    /* Reveal: පහලින් උඩට fade-up */
+    .reveal {
+      opacity: 0;
+      transform: translateY(38px);
+      transition: opacity 0.8s cubic-bezier(0.22, 1, 0.36, 1),
+                  transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: opacity, transform;
+    }
+    .reveal.active {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    /* Delay helpers */
+    .delay-100 { transition-delay: 0.1s; }
+    .delay-200 { transition-delay: 0.2s; }
+    .delay-300 { transition-delay: 0.3s; }
+
+    @keyframes ripple {
+      from { transform: scale(0); opacity: 0.6; }
+      to   { transform: scale(1); opacity: 0; }
+    }
+    /* Page load hero pop — breadcrumbs + title එකට */
+    @keyframes heroFadeDown {
+      0%   { opacity: 0; transform: translateY(-26px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes heroFadeUp {
+      0%   { opacity: 0; transform: translateY(30px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+    .hero-down { animation: heroFadeDown 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .hero-up   { animation: heroFadeUp 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .hero-up-1 { animation: heroFadeUp 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.15s both; }
+    .hero-up-2 { animation: heroFadeUp 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.3s both; }
+  `;
+  document.head.appendChild(style);
+}
+
+/* =====================================================================
+   LOCAL ACTION BUTTON (NeonButton replacement — self-contained)
+   ===================================================================== */
+function ActionButton({ children, onClick, type = 'button', disabled = false, full = false, className = '', ...props }) {
+  const [ripples, setRipples] = useState([]);
+
+  const base =
+    'relative overflow-hidden group/btn inline-flex items-center justify-center gap-2 ' +
+    'bg-[#43B062] text-black font-bold rounded-xl px-7 py-2.5 text-sm cursor-pointer ' +
+    'select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#43B062] ' +
+    'transition-all duration-300 ease-out will-change-transform ' +
+    'shadow-[0_4px_14px_-4px_rgba(67,176,98,0.5)] hover:bg-[#4dc76f] ' +
+    'hover:-translate-y-1 hover:scale-[1.02] active:scale-[0.96] active:duration-75 ' +
+    'hover:shadow-[0_12px_28px_-8px_rgba(67,176,98,0.65),0_0_0_1px_rgba(67,176,98,0.4)] ' +
+    'disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 ' +
+    'disabled:hover:scale-100 disabled:bg-[#2a2a2a] disabled:text-gray-500 disabled:shadow-none';
+
+  const handleClick = (e) => {
+    if (disabled) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const size = Math.max(rect.width, rect.height) * 2;
+    const ripple = {
+      id: Date.now(),
+      size,
+      x: e.clientX - rect.left - size / 2,
+      y: e.clientY - rect.top - size / 2,
+    };
+    setRipples((r) => [...r, ripple]);
+    setTimeout(() => setRipples((r) => r.filter((item) => item.id !== ripple.id)), 600);
+    if (onClick) onClick(e);
+  };
+
+  return (
+    <button type={type} disabled={disabled} onClick={handleClick} className={`${base} ${full ? 'w-full' : ''} ${className}`} {...props}>
+      {/* Hover shine sweep */}
+      <span className="absolute inset-0 pointer-events-none">
+        <span className="absolute top-0 left-0 h-full w-1/2 -translate-x-[150%] bg-gradient-to-r from-transparent via-white/25 to-transparent skew-x-[-20deg] transition-transform duration-700 ease-out group-hover/btn:translate-x-[350%]"></span>
+      </span>
+      {/* Click ripples */}
+      {ripples.map((r) => (
+        <span
+          key={r.id}
+          className="absolute rounded-full bg-white/30 pointer-events-none animate-[ripple_0.6s_ease-out_forwards]"
+          style={{ width: r.size, height: r.size, left: r.x, top: r.y }}
+        ></span>
+      ))}
+      <span className="relative z-10 inline-flex items-center justify-center gap-2">{children}</span>
+    </button>
+  );
+}
+
+/* =====================================================================
+   SCROLL REVEAL WRAPPER — scroll කරද්දී උඩට fade-up වෙනවා
+   ===================================================================== */
+function Reveal({ children, delay = '', className = '' }) {
+  const ref = useRef(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+
+    if (!('IntersectionObserver' in window)) {
+      el.classList.add('active');
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('active');
+            observer.unobserve(entry.target); // එක පාරක් විතරයි — animate වෙලා ඉවරයි
+          }
+        });
+      },
+      { threshold: 0.12 }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div ref={ref} className={`reveal ${delay} ${className}`}>
+      {children}
+    </div>
+  );
+}
+
+/* =====================================================================
    GALLERY HELPERS
    ===================================================================== */
-
 const MIN_IMAGES = 3;
 const CLOSE_UP_VIEWS = [
   { label: 'Close-up', scale: 1.8, x: 28, y: 35 },
@@ -75,15 +209,23 @@ function buildGallery(item, mainSrc) {
   return slides;
 }
 
-function SlideImage({ slide, alt, className = '' }) {
+/* =====================================================================
+   ✅ FIXED SlideImage
+   කලින් hover zoom වැඩ නොකිරීමට හේතුව: img එකට inline transform
+   (close-up scale) තිබීමයි. දැන්:
+   - hover zoom එකට hoverScale prop එකක් — transform එක එකම තැන combine කරනවා
+   - ඒ නිසා close-up scale + hover zoom දෙකම conflict නැතුව වැඩ කරනවා
+   ===================================================================== */
+function SlideImage({ slide, alt, className = '', hoverScale = 1, transition = false }) {
+  const effectiveScale = slide.scale * hoverScale;
   return (
     <img
       src={slide.src}
       alt={alt}
       draggable={false}
-      className={className}
+      className={`${className} ${transition ? 'transition-transform duration-700 ease-in-out' : ''}`}
       style={{
-        transform: `scale(${slide.scale})`,
+        transform: `scale(${effectiveScale})`,
         transformOrigin: `${slide.x}% ${slide.y}%`,
       }}
     />
@@ -91,9 +233,8 @@ function SlideImage({ slide, alt, className = '' }) {
 }
 
 /* =====================================================================
-   FULLSCREEN IMAGE VIEWER (zoom + arrows)
+   FULLSCREEN IMAGE VIEWER
    ===================================================================== */
-
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 4;
 const ZOOM_STEP = 0.5;
@@ -173,7 +314,6 @@ function ImageLightbox({ slides, index, onChange, onClose, name }) {
   const iconBtn = 'w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed';
   const arrowBtn = 'absolute z-20 w-12 h-12 rounded-full bg-white/10 hover:bg-[#43B062] hover:text-black text-white flex items-center justify-center transition-colors';
 
-  // createPortal එකෙන් මේක කෙලින්ම body එකට යනවා (එතකොට z-index අවුල් එන්නේ නෑ)
   return createPortal(
     <div
       className="fixed inset-0 z-[99999] bg-black/95 backdrop-blur-sm flex flex-col"
@@ -207,11 +347,7 @@ function ImageLightbox({ slides, index, onChange, onClose, name }) {
       </div>
 
       <div className="flex-1 relative flex items-center justify-center min-h-0 px-4" onClick={onClose}>
-        <button
-          aria-label="Previous image"
-          className={`${arrowBtn} left-3 sm:left-8`}
-          onClick={(e) => { e.stopPropagation(); go(-1); }}
-        >
+        <button aria-label="Previous image" className={`${arrowBtn} left-3 sm:left-8`} onClick={(e) => { e.stopPropagation(); go(-1); }}>
           <FiChevronLeft size={24} />
         </button>
 
@@ -237,11 +373,7 @@ function ImageLightbox({ slides, index, onChange, onClose, name }) {
           </div>
         </div>
 
-        <button
-          aria-label="Next image"
-          className={`${arrowBtn} right-3 sm:right-8`}
-          onClick={(e) => { e.stopPropagation(); go(1); }}
-        >
+        <button aria-label="Next image" className={`${arrowBtn} right-3 sm:right-8`} onClick={(e) => { e.stopPropagation(); go(1); }}>
           <FiChevronRight size={24} />
         </button>
       </div>
@@ -266,14 +398,13 @@ function ImageLightbox({ slides, index, onChange, onClose, name }) {
         </p>
       </div>
     </div>,
-    document.body // මෙතන තමයි වෙනස
+    document.body
   );
 }
 
 /* =====================================================================
-   PRODUCT GALLERY (main image + thumbnails)
+   PRODUCT GALLERY — hover zoom FIXED ✅
    ===================================================================== */
-
 function ImageGallery({ slides, name, status, setIsLightboxOpen }) {
   const [index, setIndex] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -282,12 +413,10 @@ function ImageGallery({ slides, name, status, setIsLightboxOpen }) {
   const next = () => setIndex((i) => (i + 1) % total);
   const prev = () => setIndex((i) => (i - 1 + total) % total);
 
-  // Lightbox ඕපන් කරද්දී සහ ක්ලෝස් කරද්දී Navbar එක හයිඩ් කරන්න/පෙන්නන්න 
   const handleOpen = () => {
     setLightboxOpen(true);
     setIsLightboxOpen(true);
   };
-
   const handleClose = () => {
     setLightboxOpen(false);
     setIsLightboxOpen(false);
@@ -305,15 +434,20 @@ function ImageGallery({ slides, name, status, setIsLightboxOpen }) {
         onKeyDown={(e) => e.key === 'Enter' && handleOpen()}
         className="bg-[#131313] border border-white/5 rounded-3xl overflow-hidden relative w-full aspect-square sm:aspect-[4/3] group shadow-2xl shadow-black/50 cursor-zoom-in focus:outline-none focus-visible:ring-2 focus-visible:ring-[#43B062]"
       >
-        <div className="w-full h-full transition-transform duration-700 ease-in-out group-hover:scale-105">
-          <SlideImage slide={slides[index]} alt={name} className="w-full h-full object-cover object-center" />
-        </div>
+        {/* ✅ FIX: hover zoom එක දැන් transform wrapper එකේ නෙමෙයි,
+            SlideImage එකේ hoverScale prop එකෙන් apply වෙනවා.
+            slide.scale එකත් එක්ක combine වෙන නිසා conflict නෑ. */}
+        <SlideImage
+          slide={slides[index]}
+          alt={name}
+          hoverScale={1.08}
+          transition
+          className="w-full h-full object-cover object-center"
+        />
         <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"></div>
-
         <div className="absolute bottom-4 left-4 flex items-center gap-2 bg-black/60 backdrop-blur-md text-white text-xs font-medium px-3 py-1.5 rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-300">
           <FiZoomIn /> Click to zoom
         </div>
-
         <div className="absolute top-5 right-5 z-10">
           <span className={`px-4 py-2 rounded-full text-xs font-bold uppercase tracking-wider backdrop-blur-md shadow-lg ${status === 'Available' ? 'bg-[#43B062]/90 text-black shadow-[#43B062]/20' : 'bg-red-500/90 text-white shadow-red-500/20'}`}>
             {status}
@@ -328,6 +462,7 @@ function ImageGallery({ slides, name, status, setIsLightboxOpen }) {
         </button>
       </div>
 
+      {/* Thumbnails */}
       <div className="flex gap-4 overflow-x-auto hide-scrollbar pb-1">
         {slides.map((slide, i) => (
           <button
@@ -346,7 +481,7 @@ function ImageGallery({ slides, name, status, setIsLightboxOpen }) {
           slides={slides}
           index={index}
           onChange={setIndex}
-          onClose={handleClose} // Lightbox එක ක්ලෝස් කරද්දී Navbar එක ආයේ පෙන්නනවා
+          onClose={handleClose}
           name={name}
         />
       )}
@@ -357,7 +492,6 @@ function ImageGallery({ slides, name, status, setIsLightboxOpen }) {
 /* =====================================================================
    ITEM DETAILS PAGE
    ===================================================================== */
-
 function ItemDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -370,8 +504,12 @@ function ItemDetails() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [dateErrors, setDateErrors] = useState({});
-  
-  // Navbar එක හයිඩ්/පෙන්නන්න ස්ටේට් එක
+
+  // Availability Check States
+  const [isAvailable, setIsAvailable] = useState(true);
+  const [isChecking, setIsChecking] = useState(false);
+  const [checkError, setCheckError] = useState('');
+
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
 
   useEffect(() => {
@@ -403,10 +541,11 @@ function ItemDetails() {
     window.scrollTo(0, 0);
   }, [id]);
 
+  // Date Validation
   useEffect(() => {
     const errors = {};
     const today = new Date();
-    today.setHours(0, 0, 0, 0); 
+    today.setHours(0, 0, 0, 0);
 
     if (startDate && new Date(startDate) < today) {
       errors.startDate = 'Start date cannot be a past date.';
@@ -417,9 +556,47 @@ function ItemDetails() {
     setDateErrors(errors);
   }, [startDate, endDate]);
 
+  // API Call to Check Availability
+  useEffect(() => {
+    const checkAvailability = async () => {
+      if (startDate && endDate && !dateErrors.startDate && !dateErrors.endDate && item) {
+        setIsChecking(true);
+        setCheckError('');
+        try {
+          const response = await axios.post(`${API_URL}/bookings/check-availability`, {
+            equipmentId: item._id,
+            startDate,
+            endDate
+          });
+
+          if (!response.data.available) {
+            setIsAvailable(false);
+            setCheckError(response.data.message || 'This equipment is already booked for the selected dates.');
+          } else {
+            setIsAvailable(true);
+          }
+        } catch (error) {
+          console.error("Availability check failed", error);
+          setIsAvailable(true); // පස්සේ backend එකේදී ආයේ check වෙනවා
+        } finally {
+          setIsChecking(false);
+        }
+      } else {
+        setIsAvailable(true);
+        setCheckError('');
+      }
+    };
+
+    const timer = setTimeout(() => {
+      checkAvailability();
+    }, 500);
+
+    return () => clearTimeout(timer);
+  }, [startDate, endDate, dateErrors, item]);
+
   const slides = useMemo(() => (item ? buildGallery(item, getMainImage(item)) : []), [item]);
 
-  const canBook = item?.status === 'Available' && Object.keys(dateErrors).length === 0 && startDate && endDate;
+  const canBook = item?.status === 'Available' && Object.keys(dateErrors).length === 0 && startDate && endDate && isAvailable && !isChecking;
 
   const handleBooking = () => {
     if (Object.keys(dateErrors).length > 0) {
@@ -430,6 +607,11 @@ function ItemDetails() {
       toast.error('Please select both Start and End dates.');
       return;
     }
+    if (!isAvailable) {
+      toast.error('This equipment is already booked for these dates.');
+      return;
+    }
+
     navigate('/book', {
       state: { equipmentId: item._id, equipment: item, startDate, endDate },
     });
@@ -438,7 +620,7 @@ function ItemDetails() {
   if (loading) {
     return (
       <div className="min-h-screen bg-[#0f0f0f] flex items-center justify-center">
-        <div className="text-[#43B062] text-xl animate-pulse font-semibold">Loading details...</div>
+        <Loader size="lg" text="Loading details..." full />
       </div>
     );
   }
@@ -456,7 +638,7 @@ function ItemDetails() {
 
   const dateInputCls = (hasError) =>
     `w-full bg-[#0a0a0a] border rounded-xl py-3 px-4 text-sm text-white focus:outline-none transition-all [color-scheme:dark] cursor-pointer ${
-      hasError
+      hasError || !isAvailable
         ? 'border-red-500 focus:border-red-500 focus:shadow-[0_0_15px_rgba(239,68,68,0.15)]'
         : 'border-[#2a2a2a] hover:border-[#43B062]/50 focus:border-[#43B062] focus:shadow-[0_0_15px_rgba(67,176,98,0.15)]'
     }`;
@@ -465,19 +647,17 @@ function ItemDetails() {
     <div className="min-h-screen bg-[#0f0f0f] text-white font-sans flex flex-col relative overflow-hidden">
       <div className="absolute top-0 left-1/4 w-[500px] h-[500px] bg-[#43B062] rounded-full blur-[150px] opacity-[0.07] pointer-events-none"></div>
 
-      {/* Lightbox එක ඕපන් වෙලා නැත්නම් විතරක් Navbar එක පෙන්නන්න */}
       {!isLightboxOpen && <Navbar />}
 
       <div className="pt-32 pb-24 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex-grow relative z-10">
-        <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 mb-8 font-medium tracking-wide uppercase">
+
+        {/* ========== Breadcrumbs (page-load fade-down) ========== */}
+        <div className="hero-down flex flex-wrap items-center gap-2 text-xs text-gray-500 mb-8 font-medium tracking-wide uppercase">
           <Link to="/" className="hover:text-white transition-colors">Home</Link>
           <span>/</span>
           <Link to="/catalog" className="hover:text-white transition-colors">Catalog</Link>
           <span>/</span>
-          <Link
-            to={`/catalog?category=${encodeURIComponent(item.category)}`}
-            className="hover:text-[#43B062] transition-colors cursor-pointer"
-          >
+          <Link to={`/catalog?category=${encodeURIComponent(item.category)}`} className="hover:text-[#43B062] transition-colors cursor-pointer">
             {item.category}
           </Link>
           <span>/</span>
@@ -485,110 +665,113 @@ function ItemDetails() {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
-          <div className="lg:col-span-6">
-            <ImageGallery 
-              key={item._id} 
-              slides={slides} 
-              name={item.name} 
-              status={item.status} 
-              setIsLightboxOpen={setIsLightboxOpen} // මේකෙන් තමයි Navbar එක හයිඩ් කරන්නේ
-            />
+
+          {/* ========== Gallery (page-load fade-up + scroll reveal wrapper) ========== */}
+          <div className="lg:col-span-6 hero-up">
+            <ImageGallery key={item._id} slides={slides} name={item.name} status={item.status} setIsLightboxOpen={setIsLightboxOpen} />
           </div>
 
+          {/* ========== Details Column ========== */}
           <div className="lg:col-span-6 flex flex-col pt-2">
-            <div className="mb-4">
+
+            {/* Title block (page-load fade-up, slight delay) */}
+            <div className="hero-up-1 mb-4">
               <span className="inline-block text-[#43B062] text-[10px] font-bold bg-[#43B062]/10 px-3 py-1.5 rounded-lg border border-[#43B062]/30 uppercase tracking-widest mb-3 shadow-[0_0_10px_rgba(67,176,98,0.1)]">
                 {item.category}
               </span>
               <h1 className="text-3xl md:text-4xl lg:text-5xl font-serif text-white leading-tight">{item.name}</h1>
             </div>
 
-            <p className="text-gray-400 text-sm mb-6 font-medium">
+            <p className="hero-up-1 text-gray-400 text-sm mb-6 font-medium">
               Item Code: <span className="text-gray-300 font-mono bg-white/5 px-2 py-1 rounded">{item.equipmentCode}</span>
             </p>
 
-            <div className="mb-6 flex items-baseline gap-2">
+            <div className="hero-up-2 mb-6 flex items-baseline gap-2">
               <p className="text-[#43B062] text-4xl md:text-5xl font-black drop-shadow-[0_0_15px_rgba(67,176,98,0.2)]">
                 LKR {item.dailyRate.toLocaleString()}
               </p>
               <span className="text-gray-500 text-lg font-medium">/ day</span>
             </div>
 
-            <p className="text-gray-400 text-sm md:text-base leading-relaxed mb-8 pb-8 border-b border-white/10">
+            <p className="hero-up-2 text-gray-400 text-sm md:text-base leading-relaxed mb-8 pb-8 border-b border-white/10">
               {item.description || 'High-quality rental equipment. Fully tested, tuned, and ready for your next gig or studio session. Experience premium sound with our top-tier gear.'}
             </p>
 
-            <div className="bg-[#131313]/80 backdrop-blur-xl border border-white/10 p-6 lg:p-8 rounded-3xl shadow-2xl relative overflow-hidden">
-              <div className="absolute -top-10 -right-10 w-32 h-32 bg-[#43B062] blur-[60px] opacity-20 pointer-events-none"></div>
+            {/* ========== Booking Card (scroll reveal) ========== */}
+            <Reveal>
+              <div className="bg-[#131313]/80 backdrop-blur-xl border border-white/10 p-6 lg:p-8 rounded-3xl shadow-2xl relative overflow-hidden">
+                <div className="absolute -top-10 -right-10 w-32 h-32 bg-[#43B062] blur-[60px] opacity-20 pointer-events-none"></div>
 
-              <h3 className="text-white text-lg font-bold mb-6 flex items-center gap-3">
-                <div className="w-8 h-8 rounded-full bg-[#43B062]/10 flex items-center justify-center">
-                  <FiCalendar className="text-[#43B062]" />
+                <h3 className="text-white text-lg font-bold mb-6 flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-full bg-[#43B062]/10 flex items-center justify-center">
+                    <FiCalendar className="text-[#43B062]" />
+                  </div>
+                  Select Rental Dates
+                </h3>
+
+                <div className="flex flex-col sm:flex-row gap-4 items-start mb-6">
+                  <div className="flex-1 w-full">
+                    <label className="text-[11px] text-gray-400 mb-2 block uppercase tracking-wider font-bold">Start Date</label>
+                    <input
+                      type="date"
+                      value={startDate}
+                      min={getTodayString()}
+                      onChange={(e) => setStartDate(e.target.value)}
+                      className={dateInputCls(dateErrors.startDate)}
+                    />
+                    {dateErrors.startDate && (
+                      <p className="text-red-500 text-[11px] mt-1.5 flex items-center gap-1">
+                        <FiAlertCircle /> {dateErrors.startDate}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex-1 w-full">
+                    <label className="text-[11px] text-gray-400 mb-2 block uppercase tracking-wider font-bold">End Date</label>
+                    <input
+                      type="date"
+                      value={endDate}
+                      min={startDate || getTodayString()}
+                      onChange={(e) => setEndDate(e.target.value)}
+                      className={dateInputCls(dateErrors.endDate)}
+                    />
+                    {dateErrors.endDate && (
+                      <p className="text-red-500 text-[11px] mt-1.5 flex items-center gap-1">
+                        <FiAlertCircle /> {dateErrors.endDate}
+                      </p>
+                    )}
+                  </div>
                 </div>
-                Select Rental Dates
-              </h3>
 
-              <div className="flex flex-col sm:flex-row gap-4 items-start mb-6">
-                <div className="flex-1 w-full">
-                  <label className="text-[11px] text-gray-400 mb-2 block uppercase tracking-wider font-bold">Start Date</label>
-                  <input
-                    type="date"
-                    value={startDate}
-                    min={getTodayString()}
-                    onChange={(e) => setStartDate(e.target.value)}
-                    className={dateInputCls(dateErrors.startDate)}
-                  />
-                  {dateErrors.startDate && (
-                    <p className="text-red-500 text-[11px] mt-1.5 flex items-center gap-1">
-                      <FiAlertCircle /> {dateErrors.startDate}
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex-1 w-full">
-                  <label className="text-[11px] text-gray-400 mb-2 block uppercase tracking-wider font-bold">End Date</label>
-                  <input
-                    type="date"
-                    value={endDate}
-                    min={startDate || getTodayString()}
-                    onChange={(e) => setEndDate(e.target.value)}
-                    className={dateInputCls(dateErrors.endDate)}
-                  />
-                  {dateErrors.endDate && (
-                    <p className="text-red-500 text-[11px] mt-1.5 flex items-center gap-1">
-                      <FiAlertCircle /> {dateErrors.endDate}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <button
-                onClick={handleBooking}
-                disabled={!canBook}
-                className={`group w-full relative overflow-hidden py-4 rounded-xl font-bold text-base transition-all duration-300 flex items-center justify-center gap-2 ${
-                  canBook
-                    ? 'bg-[#43B062] text-black hover:bg-[#369a50] hover:-translate-y-0.5 hover:shadow-[0_10px_20px_-10px_rgba(67,176,98,0.6)]'
-                    : 'bg-[#2a2a2a] text-gray-500 cursor-not-allowed'
-                }`}
-              >
-                <span className="relative z-10 flex items-center gap-2">
-                  {item.status !== 'Available' ? 'Unavailable' : 'Book Now'}
-                  {canBook && <FiArrowRight className="group-hover:translate-x-1 transition-transform" />}
-                </span>
-                {canBook && (
-                  <div className="absolute inset-0 h-full w-full bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full group-hover:animate-[shimmer_1.5s_infinite]"></div>
+                {/* Availability Error Message */}
+                {checkError && (
+                  <div className="mb-6 bg-red-500/10 border border-red-500/30 p-3 rounded-lg flex items-start gap-2">
+                    <FiAlertCircle className="text-red-400 shrink-0 mt-0.5" size={16} />
+                    <p className="text-red-400 text-xs font-medium leading-relaxed">{checkError}</p>
+                  </div>
                 )}
-              </button>
 
-              <div className="mt-5 flex items-start gap-2 bg-[#0a0a0a] p-3 rounded-lg border border-white/5">
-                <FiShield className="text-[#43B062] text-sm shrink-0 mt-0.5" />
-                <p className="text-gray-400 text-[11px] leading-relaxed">
-                  Includes LKR {item.securityDeposit?.toLocaleString() || '5,000'} refundable security deposit. Payment is collected upon pickup.
-                </p>
+                <ActionButton
+                  onClick={handleBooking}
+                  disabled={!canBook}
+                  full
+                  className="py-4 text-base rounded-xl"
+                >
+                  {item.status !== 'Available' ? 'Unavailable' : isChecking ? 'Checking Availability...' : !isAvailable ? 'Already Booked' : 'Book Now'}
+                  {canBook && <FiArrowRight className="group-hover/btn:translate-x-1 transition-transform" />}
+                </ActionButton>
+
+                <div className="mt-5 flex items-start gap-2 bg-[#0a0a0a] p-3 rounded-lg border border-white/5">
+                  <FiShield className="text-[#43B062] text-sm shrink-0 mt-0.5" />
+                  <p className="text-gray-400 text-[11px] leading-relaxed">
+                    Includes LKR {item.securityDeposit?.toLocaleString() || '5,000'} refundable security deposit. Payment is collected upon pickup.
+                  </p>
+                </div>
               </div>
-            </div>
+            </Reveal>
 
-            <div className="pt-10">
+            {/* ========== Features (scroll reveal) ========== */}
+            <Reveal delay="delay-100" className="pt-10">
               <h3 className="text-white font-bold mb-5 text-lg">What's Included & Features</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm text-gray-300">
                 {['Includes deluxe hard case', 'Instrument cable included', 'Fresh strings installed', 'Fully tested & tuned'].map((feature) => (
@@ -600,51 +783,48 @@ function ItemDetails() {
                   </div>
                 ))}
               </div>
-            </div>
+            </Reveal>
           </div>
         </div>
 
+        {/* ========== Similar Items (scroll reveal) ========== */}
         {similarItems.length > 0 && (
-          <div className="mt-24 pt-12 border-t border-white/10">
-            <div className="flex justify-between items-end mb-8">
-              <div>
-                <h2 className="text-2xl md:text-3xl font-serif text-white mb-2">Similar Gear You May Like</h2>
-                <p className="text-gray-400 text-sm">Explore more equipment from the {item.category} category.</p>
+          <Reveal>
+            <div className="mt-24 pt-12 border-t border-white/10">
+              <div className="flex justify-between items-end mb-8">
+                <div>
+                  <h2 className="text-2xl md:text-3xl font-serif text-white mb-2">Similar Gear You May Like</h2>
+                  <p className="text-gray-400 text-sm">Explore more equipment from the {item.category} category.</p>
+                </div>
+                <Link to="/catalog" className="text-[#43B062] hover:text-[#369a50] text-sm font-bold flex items-center gap-1 transition-colors mb-1 uppercase tracking-wider">
+                  View All <FiChevronRight />
+                </Link>
               </div>
-              <Link to="/catalog" className="text-[#43B062] hover:text-[#369a50] text-sm font-bold flex items-center gap-1 transition-colors mb-1 uppercase tracking-wider">
-                View All <FiChevronRight />
-              </Link>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-              {similarItems.map((simItem) => (
-                <div
-                  key={simItem._id}
-                  onClick={() => navigate(`/equipment/${simItem._id}`)}
-                  className="bg-[#131313] border border-white/5 rounded-2xl overflow-hidden cursor-pointer group hover:border-[#43B062]/50 transition-all duration-500 hover:-translate-y-2 hover:shadow-[0_15px_30px_rgba(67,176,98,0.1)]"
-                >
-                  <div className="aspect-[4/3] bg-[#1a1a1a] overflow-hidden relative">
-                    <img
-                      src={getMainImage(simItem)}
-                      alt={simItem.name}
-                      className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700 ease-out"
-                    />
-                    <div className="absolute inset-0 bg-black/10 group-hover:bg-transparent transition-colors duration-500"></div>
-                  </div>
-                  <div className="p-5">
-                    <p className="text-[#43B062] text-[10px] font-bold uppercase tracking-wider mb-2">{simItem.category}</p>
-                    <h4 className="text-white font-semibold text-sm line-clamp-2 mb-3 group-hover:text-[#43B062] transition-colors leading-snug">
-                      {simItem.name}
-                    </h4>
-                    <div className="pt-3 border-t border-white/5 flex items-center justify-between">
-                      <p className="text-white font-black text-base">LKR {simItem.dailyRate.toLocaleString()}</p>
-                      <span className="text-[#43B062] text-xs font-medium bg-[#43B062]/10 px-2 py-1 rounded">Book</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                {similarItems.map((simItem) => (
+                  <div
+                    key={simItem._id}
+                    onClick={() => navigate(`/equipment/${simItem._id}`)}
+                    className="bg-[#131313] border border-white/5 rounded-2xl overflow-hidden cursor-pointer group hover:border-[#43B062]/50 transition-all duration-500 hover:-translate-y-2 hover:shadow-[0_15px_30px_rgba(67,176,98,0.1)]"
+                  >
+                    <div className="aspect-[4/3] bg-[#1a1a1a] overflow-hidden relative">
+                      <img src={getMainImage(simItem)} alt={simItem.name} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700 ease-out" />
+                      <div className="absolute inset-0 bg-black/10 group-hover:bg-transparent transition-colors duration-500"></div>
+                    </div>
+                    <div className="p-5">
+                      <p className="text-[#43B062] text-[10px] font-bold uppercase tracking-wider mb-2">{simItem.category}</p>
+                      <h4 className="text-white font-semibold text-sm line-clamp-2 mb-3 group-hover:text-[#43B062] transition-colors leading-snug">{simItem.name}</h4>
+                      <div className="pt-3 border-t border-white/5 flex items-center justify-between">
+                        <p className="text-white font-black text-base">LKR {simItem.dailyRate.toLocaleString()}</p>
+                        <span className="text-[#43B062] text-xs font-medium bg-[#43B062]/10 px-2 py-1 rounded">Book</span>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
-          </div>
+          </Reveal>
         )}
       </div>
 

@@ -4,6 +4,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { FiChevronRight, FiSend, FiClock, FiPhone, FiMapPin, FiChevronDown } from 'react-icons/fi';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
+import Loader from '../components/Loader';
 
 import homepageImg from '../assets/Homepageimg.jpg';
 
@@ -29,14 +30,79 @@ const imageMap = {
   'Red Sunburst Electric Bass Guitar': redBass,
 };
 
+const DEFAULT_IMAGE = 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?q=80&w=1000&auto=format&fit=crop';
 const API_URL = 'http://localhost:5000/api';
+
+const getMainImage = (eq) => eq.imageUrl || imageMap[eq.name] || DEFAULT_IMAGE;
+
+/* =====================================================================
+   ANIMATED BUTTON (self-contained — no external component needed)
+   - Hover: lift, green glow, shine sweep, scale
+   - Click: press down scale + ripple burst
+   ===================================================================== */
+function ActionButton({ children, onClick, variant = 'solid', className = '', ...props }) {
+  const [ripples, setRipples] = useState([]);
+
+  const base = 'relative overflow-hidden group/btn inline-flex items-center justify-center gap-2 font-bold select-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#43B062] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0f0f0f] transition-all duration-300 ease-out will-change-transform active:scale-[0.96] active:duration-75';
+
+  const variants = {
+    // Primary green — glow + shine sweep on hover
+    solid:
+      'bg-[#43B062] text-black rounded-xl shadow-[0_4px_14px_-4px_rgba(67,176,98,0.5)] ' +
+      'hover:bg-[#4dc76f] hover:-translate-y-1 hover:scale-[1.02] ' +
+      'hover:shadow-[0_12px_28px_-8px_rgba(67,176,98,0.65),0_0_0_1px_rgba(67,176,98,0.4)]',
+    // Ghost/dark — border lights up green + soft inner glow
+    ghost:
+      'bg-[#161616] text-white border border-[#2a2a2a] rounded-xl ' +
+      'hover:-translate-y-1 hover:scale-[1.02] hover:border-[#43B062] ' +
+      'hover:bg-[#1c1c1c] hover:text-[#43B062] ' +
+      'hover:shadow-[0_12px_28px_-8px_rgba(67,176,98,0.35),inset_0_0_20px_rgba(67,176,98,0.08)]',
+  };
+
+  const handleClick = (e) => {
+    // ripple position from click point
+    const rect = e.currentTarget.getBoundingClientRect();
+    const size = Math.max(rect.width, rect.height) * 2;
+    const ripple = {
+      id: Date.now(),
+      size,
+      x: e.clientX - rect.left - size / 2,
+      y: e.clientY - rect.top - size / 2,
+    };
+    setRipples((r) => [...r, ripple]);
+    setTimeout(() => {
+      setRipples((r) => r.filter((item) => item.id !== ripple.id));
+    }, 600);
+    if (onClick) onClick(e);
+  };
+
+  return (
+    <button onClick={handleClick} className={`${base} ${variants[variant]} ${className}`} {...props}>
+      {/* Shine sweep layer */}
+      <span className="absolute inset-0 pointer-events-none">
+        <span className="absolute top-0 left-0 h-full w-1/2 -translate-x-[150%] bg-gradient-to-r from-transparent via-white/25 to-transparent skew-x-[-20deg] transition-transform duration-700 ease-out group-hover/btn:translate-x-[350%]"></span>
+      </span>
+
+      {/* Click ripple bursts */}
+      {ripples.map((r) => (
+        <span
+          key={r.id}
+          className="absolute rounded-full bg-white/30 pointer-events-none animate-[ripple_0.6s_ease-out_forwards]"
+          style={{ width: r.size, height: r.size, left: r.x, top: r.y }}
+        ></span>
+      ))}
+
+      <span className="relative z-10 inline-flex items-center gap-2">{children}</span>
+    </button>
+  );
+}
 
 function Home() {
   const navigate = useNavigate();
   const location = useLocation();
   const [equipment, setEquipment] = useState([]);
   const [loading, setLoading] = useState(true);
-  
+
   const [openFaq, setOpenFaq] = useState(null);
 
   const faqs = [
@@ -104,36 +170,37 @@ function Home() {
 
       {/* HERO SECTION */}
       <section id="home" className="relative w-full h-screen flex items-center pt-20">
-        <div 
+        <div
           className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-60"
           style={{ backgroundImage: `url(${homepageImg})` }}
         ></div>
         <div className="absolute inset-0 bg-gradient-to-r from-[#0f0f0f] via-[#0f0f0f]/80 to-transparent"></div>
-        
+
         <div className="relative z-10 max-w-7xl mx-auto px-6 w-full flex flex-col justify-center py-20 reveal">
           <h2 className="text-4xl sm:text-5xl md:text-7xl font-serif font-normal leading-tight mb-6 text-white tracking-tight">
-            Rent Premium <br/>
-            <span className="text-[#43B062]">Musical Gear</span><br/>
+            Rent Premium <br />
+            <span className="text-[#43B062]">Musical Gear</span><br />
             for Your Next Gig
           </h2>
           <p className="text-gray-300 text-base md:text-lg mb-10 max-w-xl leading-relaxed delay-100">
             T.P. Sound & Musical Gear Rentals is your premier destination in Kuruwita for high-quality sound systems, stage lighting, and musical instruments.
           </p>
-          
+
           <div className="flex flex-col sm:flex-row gap-4 delay-200">
-            <button 
-              onClick={() => scrollToSection('catalog-preview')} 
-              className="bg-[#43B062] text-black font-medium px-8 py-3.5 rounded-lg transition-all duration-300 ease-out hover:bg-[#369a50] hover:-translate-y-1 hover:shadow-[0_10px_20px_-5px_rgba(67,176,98,0.6)] flex justify-center items-center gap-2"
+            <ActionButton
+              onClick={() => scrollToSection('catalog-preview')}
+              className="px-8 py-3.5 text-base"
             >
-              Browse Catalog <FiChevronRight size={20} />
-            </button>
-            
-            <a 
-              href="tel:+94771234567" 
-              className="bg-transparent text-white border border-[#2a2a2a] font-medium px-8 py-3.5 rounded-lg transition-all duration-300 ease-out hover:border-[#43B062] hover:bg-[#1a1a1a] hover:-translate-y-1 hover:shadow-[0_10px_20px_-5px_rgba(67,176,98,0.3)] flex justify-center items-center gap-2"
+              Browse Catalog <FiChevronRight size={20} className="transition-transform duration-300 group-hover/btn:translate-x-1.5" />
+            </ActionButton>
+
+            <ActionButton
+              variant="ghost"
+              onClick={() => (window.location.href = 'tel:+94771234567')}
+              className="px-8 py-3.5 text-base"
             >
-              <FiPhone size={20} /> Call Now
-            </a>
+              <FiPhone size={20} className="transition-transform duration-300 group-hover/btn:rotate-12" /> Call Now
+            </ActionButton>
           </div>
         </div>
       </section>
@@ -150,33 +217,33 @@ function Home() {
           </div>
 
           {loading ? (
-            <div className="text-center py-20 text-[#43B062] animate-pulse">Loading...</div>
+            <Loader size="md" text="Fetching featured gear" />
           ) : (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
                 {equipment.map((item, index) => (
-                  <div 
-                    key={item._id} 
+                  <div
+                    key={item._id}
                     className={`bg-[#131313] border border-[#2a2a2a] rounded-xl overflow-hidden group hover:border-[#43B062]/50 transition-all duration-700 flex flex-col hover:-translate-y-2 reveal delay-${(index % 4) * 100}`}
                   >
-                    <div className="relative h-36 bg-[#1a1a1a] overflow-hidden">
+                    <div className="relative h-36 bg-[#1a1a1a] overflow-hidden cursor-pointer" onClick={() => navigate(`/equipment/${item._id}`)}>
                       <img
-                        src={item.imageUrl || imageMap[item.name] || 'https://via.placeholder.com/400x300?text=No+Image'}
+                        src={getMainImage(item)}
                         alt={item.name}
                         className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-1000 ease-out"
                       />
                     </div>
                     <div className="p-4 flex flex-col flex-1">
                       <p className="text-[#43B062] text-[11px] font-medium mb-1">{item.category}</p>
-                      <h3 className="text-white font-semibold text-sm mb-2 line-clamp-2">{item.name}</h3>
+                      <h3 className="text-white font-semibold text-sm mb-2 line-clamp-2 cursor-pointer hover:text-[#43B062] transition-colors duration-300" onClick={() => navigate(`/equipment/${item._id}`)}>{item.name}</h3>
                       <div className="mt-auto pt-3 border-t border-[#2a2a2a]">
                         <p className="text-[#43B062] font-semibold text-base mb-3">LKR {item.dailyRate.toLocaleString()} <span className="text-gray-500 text-[10px] font-normal">/ day</span></p>
-                        <button
-                          onClick={() => navigate('/book', { state: { equipmentId: item._id, equipment: item } })}
-                          className="w-full py-2 rounded-lg bg-[#43B062] text-black font-medium text-xs hover:bg-[#369a50] transition-all duration-300 hover:shadow-[0_5px_15px_rgba(67,176,98,0.4)]"
+                        <ActionButton
+                          onClick={() => navigate(`/equipment/${item._id}`)}
+                          className="w-full py-2.5 text-xs rounded-lg"
                         >
-                          Book Now
-                        </button>
+                          Book Now <FiChevronRight size={14} className="transition-transform duration-300 group-hover/btn:translate-x-1" />
+                        </ActionButton>
                       </div>
                     </div>
                   </div>
@@ -184,12 +251,12 @@ function Home() {
               </div>
 
               <div className="mt-8 flex justify-center reveal delay-200">
-                <button 
+                <ActionButton
                   onClick={() => navigate('/catalog')}
-                  className="bg-[#43B062] text-black font-bold px-8 py-2.5 rounded-full transition-all duration-300 hover:bg-[#369a50] hover:-translate-y-1 hover:shadow-[0_15px_25px_-10px_rgba(67,176,98,0.6)] flex items-center gap-2 text-sm"
+                  className="px-8 py-3 rounded-full text-sm"
                 >
-                  View Full Catalog <FiChevronRight size={18} />
-                </button>
+                  View Full Catalog <FiChevronRight size={18} className="transition-transform duration-300 group-hover/btn:translate-x-1.5" />
+                </ActionButton>
               </div>
             </>
           )}
@@ -209,7 +276,7 @@ function Home() {
             </p>
             <div className="space-y-6">
               {['Premium Gear', 'Affordable Rates', 'Expert Support'].map((title, i) => (
-                <div key={i} className={`flex gap-4 reveal delay-${(i+1)*100}`}>
+                <div key={i} className={`flex gap-4 reveal delay-${(i + 1) * 100}`}>
                   <div className="w-10 h-10 rounded-full bg-[#43B062]/10 flex items-center justify-center flex-shrink-0 mt-1">
                     <span className="text-[#43B062] font-bold text-sm">✓</span>
                   </div>
@@ -221,13 +288,13 @@ function Home() {
               ))}
             </div>
           </div>
-          
+
           <div className="relative reveal delay-200 group">
             <div className="absolute -inset-2 bg-gradient-to-r from-[#43B062] to-emerald-600 rounded-2xl blur-md opacity-10 group-hover:opacity-20 transition-all duration-700"></div>
             <div className="relative rounded-2xl border border-[#2a2a2a] overflow-hidden w-full h-[450px] transition-transform duration-700 ease-out group-hover:scale-[1.02] shadow-xl group-hover:shadow-[0_20px_40px_-10px_rgba(67,176,98,0.2)]">
-              <img 
-                src={whoweareImg} 
-                alt="About TP Sound" 
+              <img
+                src={whoweareImg}
+                alt="About TP Sound"
                 className="w-full h-full object-cover transition-transform duration-1000 ease-out group-hover:scale-110"
               />
               <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/10 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-1000 ease-out pointer-events-none"></div>
@@ -249,27 +316,27 @@ function Home() {
 
           <div className="space-y-3 reveal delay-100">
             {faqs.map((faq, index) => (
-              <div 
-                key={index} 
+              <div
+                key={index}
                 className={`bg-[#131313] border rounded-lg overflow-hidden transition-all duration-300 ${openFaq === index ? 'border-[#43B062]/50 shadow-[0_0_15px_rgba(67,176,98,0.1)]' : 'border-[#2a2a2a] hover:border-gray-600'}`}
               >
-                <button 
+                <button
                   onClick={() => toggleFaq(index)}
-                  className="w-full flex justify-between items-center p-4 text-left focus:outline-none"
+                  className="w-full flex justify-between items-center p-4 text-left focus:outline-none hover:bg-white/[0.02] transition-colors duration-200 active:bg-white/[0.04]"
                 >
                   <span className={`font-medium text-sm md:text-base transition-colors duration-300 ${openFaq === index ? 'text-[#43B062]' : 'text-gray-200'}`}>
                     {faq.q}
                   </span>
-                  
+
                   <div className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 transition-all duration-300 ${openFaq === index ? 'bg-[#43B062] text-black' : 'bg-[#1a1a1a] text-gray-400'}`}>
-                    <FiChevronDown 
-                      size={16} 
-                      className={`transition-transform duration-300 ${openFaq === index ? 'rotate-180' : ''}`} 
+                    <FiChevronDown
+                      size={16}
+                      className={`transition-transform duration-300 ${openFaq === index ? 'rotate-180' : ''}`}
                     />
                   </div>
                 </button>
-                
-                <div 
+
+                <div
                   className={`overflow-hidden transition-all duration-300 ease-in-out ${openFaq === index ? 'max-h-[500px] opacity-100' : 'max-h-0 opacity-0'}`}
                 >
                   <div className="p-4 pt-0 text-gray-400 text-xs md:text-sm leading-relaxed border-t border-[#2a2a2a]/50 mt-1">
@@ -289,23 +356,22 @@ function Home() {
             <span className="font-['Dancing_Script'] text-2xl md:text-3xl text-[#43B062] mb-1 block tracking-wide">
               Contact Us
             </span>
-            {/* මෙතන "Get in Touch" එකේ අකුරු ලොකු කළා */}
             <h2 className="text-3xl md:text-4xl font-serif font-normal text-white mb-3">Get in Touch</h2>
             <p className="text-gray-400 max-w-xl mx-auto text-sm">Have questions about our gear or need a custom quote for your event? Reach out to us.</p>
           </div>
-          
+
           <div className="bg-[#131313] border border-[#2a2a2a] rounded-2xl overflow-hidden flex flex-col md:flex-row shadow-xl reveal delay-100">
-            
+
             <div className="bg-[#0f0f0f] p-8 md:w-2/5 border-b md:border-b-0 md:border-r border-[#2a2a2a] relative overflow-hidden flex flex-col justify-center">
               <div className="absolute top-0 right-0 w-32 h-32 bg-[#43B062] rounded-full blur-[80px] opacity-10"></div>
-              
+
               <h3 className="text-xl font-bold text-white mb-2">Contact Info</h3>
               <p className="text-gray-400 text-xs mb-8">We're happy to help you plan the perfect musical experience.</p>
-              
+
               <div className="space-y-5">
                 <div className="flex items-start gap-3">
                   <div className="w-10 h-10 rounded-lg bg-[#43B062]/10 border border-[#43B062]/20 flex items-center justify-center flex-shrink-0">
-                    <FiClock className="text-[#43B062]" size={18}/>
+                    <FiClock className="text-[#43B062]" size={18} />
                   </div>
                   <div>
                     <p className="text-white font-semibold text-xs mb-0.5 tracking-wider">OPENING HOURS</p>
@@ -315,7 +381,7 @@ function Home() {
 
                 <div className="flex items-start gap-3">
                   <div className="w-10 h-10 rounded-lg bg-[#43B062]/10 border border-[#43B062]/20 flex items-center justify-center flex-shrink-0">
-                    <FiPhone className="text-[#43B062]" size={18}/>
+                    <FiPhone className="text-[#43B062]" size={18} />
                   </div>
                   <div>
                     <p className="text-white font-semibold text-xs mb-0.5 tracking-wider">CALL FOR BOOKING</p>
@@ -325,7 +391,7 @@ function Home() {
 
                 <div className="flex items-start gap-3">
                   <div className="w-10 h-10 rounded-lg bg-[#43B062]/10 border border-[#43B062]/20 flex items-center justify-center flex-shrink-0">
-                    <FiMapPin className="text-[#43B062]" size={18}/>
+                    <FiMapPin className="text-[#43B062]" size={18} />
                   </div>
                   <div>
                     <p className="text-white font-semibold text-xs mb-0.5 tracking-wider">LOCATION</p>
@@ -337,51 +403,48 @@ function Home() {
 
             <div className="p-8 md:w-3/5 bg-[#131313]">
               <h3 className="text-lg font-bold text-white mb-4">Send us a Message</h3>
-              
-              <form className="space-y-3">
+
+              <form onSubmit={(e) => e.preventDefault()} className="space-y-3">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs text-gray-400 mb-1">Full Name *</label>
-                    <input 
-                      type="text" 
-                      placeholder="John Doe" 
-                      className="w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-md p-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#43B062] transition-colors duration-300" 
+                    <input
+                      type="text"
+                      placeholder="John Doe"
+                      className="w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-md p-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#43B062] focus:shadow-[0_0_12px_rgba(67,176,98,0.15)] transition-all duration-300"
                     />
                   </div>
                   <div>
                     <label className="block text-xs text-gray-400 mb-1">Phone Number *</label>
-                    <input 
-                      type="tel" 
-                      placeholder="+94 77 000 0000" 
-                      className="w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-md p-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#43B062] transition-colors duration-300" 
+                    <input
+                      type="tel"
+                      placeholder="+94 77 000 0000"
+                      className="w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-md p-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#43B062] focus:shadow-[0_0_12px_rgba(67,176,98,0.15)] transition-all duration-300"
                     />
                   </div>
                 </div>
-                
+
                 <div>
                   <label className="block text-xs text-gray-400 mb-1">Email Address *</label>
-                  <input 
-                    type="email" 
-                    placeholder="you@example.com" 
-                    className="w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-md p-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#43B062] transition-colors duration-300" 
+                  <input
+                    type="email"
+                    placeholder="you@example.com"
+                    className="w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-md p-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#43B062] focus:shadow-[0_0_12px_rgba(67,176,98,0.15)] transition-all duration-300"
                   />
                 </div>
-                
+
                 <div>
                   <label className="block text-xs text-gray-400 mb-1">Your Message *</label>
-                  <textarea 
-                    rows="2" 
-                    placeholder="Write your message here..." 
-                    className="w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-md p-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#43B062] transition-colors duration-300 resize-none"
+                  <textarea
+                    rows="2"
+                    placeholder="Write your message here..."
+                    className="w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-md p-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#43B062] focus:shadow-[0_0_12px_rgba(67,176,98,0.15)] transition-all duration-300 resize-none"
                   ></textarea>
                 </div>
-                
-                <button 
-                  type="button" 
-                  className="w-full bg-[#43B062] text-black font-bold py-3 rounded-md hover:bg-[#369a50] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_5px_15px_-5px_rgba(67,176,98,0.5)] flex justify-center items-center gap-2 mt-2 text-sm"
-                >
-                  Send Message <FiSend size={16} />
-                </button>
+
+                <ActionButton type="submit" className="w-full py-3 mt-2 text-sm rounded-md">
+                  Send Message <FiSend size={16} className="transition-transform duration-300 group-hover/btn:translate-x-1 group-hover/btn:-translate-y-0.5" />
+                </ActionButton>
               </form>
             </div>
 

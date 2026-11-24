@@ -1,10 +1,105 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { useNavigate } from 'react-router-dom';
-import { FiDownload, FiEye, FiSearch, FiX, FiClock, FiCheckCircle, FiXCircle, FiCalendar, FiShield, FiFileText } from 'react-icons/fi';
+import {
+  FiDownload,
+  FiEye,
+  FiSearch,
+  FiX,
+  FiClock,
+  FiCheckCircle,
+  FiXCircle,
+  FiCalendar,
+  FiShield,
+  FiFileText,
+} from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
+import Loader from '../components/Loader';
+
+/* =====================================================================
+   LOCAL ACTION BUTTON (same as Profile.jsx — copy-pasted)
+   variants: 'primary' (green) | 'ghost' (neutral dark) | 'danger' (red)
+   ===================================================================== */
+function ActionButton({
+  children,
+  onClick,
+  type = 'button',
+  disabled = false,
+  full = false,
+  variant = 'primary',
+  className = '',
+  ...props
+}) {
+  const [ripples, setRipples] = useState([]);
+
+  const variants = {
+    primary:
+      'bg-[#43B062] text-black hover:bg-[#4dc76f] ' +
+      'shadow-[0_4px_14px_-4px_rgba(67,176,98,0.5)] ' +
+      'hover:shadow-[0_12px_28px_-8px_rgba(67,176,98,0.65),0_0_0_1px_rgba(67,176,98,0.4)]',
+    ghost:
+      'bg-[#1a1a1a] border border-[#2a2a2a] text-gray-300 hover:text-white hover:border-white/40 ' +
+      'shadow-none hover:shadow-[0_8px_20px_-10px_rgba(0,0,0,0.8)]',
+    danger:
+      'bg-red-500/10 border border-red-500/40 text-red-400 hover:bg-red-500 hover:text-white hover:border-red-500 ' +
+      'shadow-none hover:shadow-[0_12px_28px_-8px_rgba(239,68,68,0.5)]',
+    'danger-solid':
+      'bg-red-500 text-white hover:bg-red-600 ' +
+      'shadow-[0_4px_14px_-4px_rgba(239,68,68,0.5)] ' +
+      'hover:shadow-[0_12px_28px_-8px_rgba(239,68,68,0.65)]',
+  };
+
+  const base =
+    'relative overflow-hidden group/btn inline-flex items-center justify-center gap-2 ' +
+    'font-medium rounded-lg px-5 py-2.5 text-sm cursor-pointer select-none ' +
+    'focus:outline-none focus-visible:ring-2 focus-visible:ring-[#43B062] ' +
+    'transition-all duration-300 ease-out will-change-transform ' +
+    'hover:-translate-y-1 hover:scale-[1.02] active:scale-[0.96] active:duration-75 ' +
+    'disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 ' +
+    'disabled:hover:scale-100 disabled:shadow-none';
+
+  const handleClick = (e) => {
+    if (disabled) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const size = Math.max(rect.width, rect.height) * 2;
+    const ripple = {
+      id: Date.now(),
+      size,
+      x: e.clientX - rect.left - size / 2,
+      y: e.clientY - rect.top - size / 2,
+    };
+    setRipples((r) => [...r, ripple]);
+    setTimeout(() => setRipples((r) => r.filter((item) => item.id !== ripple.id)), 600);
+    if (onClick) onClick(e);
+  };
+
+  return (
+    <button
+      type={type}
+      disabled={disabled}
+      onClick={handleClick}
+      className={`${base} ${variants[variant]} ${full ? 'w-full' : ''} ${className}`}
+      {...props}
+    >
+      {/* Hover shine sweep (solid variants only) */}
+      {variant === 'primary' || variant === 'danger-solid' ? (
+        <span className="absolute inset-0 pointer-events-none">
+          <span className="absolute top-0 left-0 h-full w-1/2 -translate-x-[150%] bg-gradient-to-r from-transparent via-white/25 to-transparent skew-x-[-20deg] transition-transform duration-700 ease-out group-hover/btn:translate-x-[350%]"></span>
+        </span>
+      ) : null}
+      {/* Click ripples */}
+      {ripples.map((r) => (
+        <span
+          key={r.id}
+          className="absolute rounded-full bg-current/30 pointer-events-none animate-[ripple_0.6s_ease-out_forwards]"
+          style={{ width: r.size, height: r.size, left: r.x, top: r.y }}
+        ></span>
+      ))}
+      <span className="relative z-10 inline-flex items-center justify-center gap-2">{children}</span>
+    </button>
+  );
+}
 
 // Image fallbacks
 import maxtoneDrumKit from '../assets/Gear_Maxtone_Drum_Kit.jpg';
@@ -27,103 +122,217 @@ const imageMap = {
   'Red Sunburst Electric Bass Guitar': redBass,
 };
 
-const DEFAULT_IMAGE = 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?q=80&w=1000&auto=format&fit=crop';
+const DEFAULT_IMAGE =
+  'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?q=80&w=1000&auto=format&fit=crop';
+
+const API_URL = 'http://localhost:5000/api';
+
+/* =====================================================================
+   ✅ FIX: Static delay classes — Tailwind JIT eken dynamic classes
+   (delay-100, delay-200...) purge wenna epa nisa literal string widiha
+   menna thiyenna oni. Array eken index % 4 eken safe rotate karanawa.
+   ===================================================================== */
+const REVEAL_DELAY_CLASSES = ['delay-100', 'delay-200', 'delay-300', 'delay-400'];
 
 const TrackBooking = () => {
-  const navigate = useNavigate();
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [filter, setFilter] = useState('All Bookings');
-  
-  // Popup එකට අදාල State එක
   const [selectedBooking, setSelectedBooking] = useState(null);
+  const [downloadingId, setDownloadingId] = useState(null);
 
-  // Fetch all bookings
   useEffect(() => {
     const fetchBookings = async () => {
       try {
-        const response = await axios.get('http://localhost:5000/api/bookings');
+        const response = await axios.get(`${API_URL}/bookings`);
         setBookings(response.data);
       } catch (error) {
-        console.error("Error:", error);
-        toast.error("Failed to load bookings.");
+        console.error('Error loading bookings:', error);
+        toast.error('Failed to load bookings.');
       } finally {
         setLoading(false);
       }
     };
+
     fetchBookings();
+  }, []);
+
+  // Reveal animations for dynamically rendered content
+  useEffect(() => {
+    const elements = document.querySelectorAll('.reveal');
+
+    if (!('IntersectionObserver' in window)) {
+      elements.forEach((element) => element.classList.add('active'));
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('active');
+          }
+        });
+      },
+      { threshold: 0.1 }
+    );
+
+    elements.forEach((element) => observer.observe(element));
+
+    return () => observer.disconnect();
+  }, [loading, filter, searchTerm]);
+
+  // Close popup with Escape key
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setSelectedBooking(null);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
   const handleDownloadPDF = async (id, bookingId) => {
     try {
-      const response = await axios.get(`http://localhost:5000/api/bookings/${id}/contract`, {
+      setDownloadingId(id);
+      const response = await axios.get(`${API_URL}/bookings/${id}/contract`, {
         responseType: 'blob',
       });
+
       const url = window.URL.createObjectURL(new Blob([response.data]));
       const link = document.createElement('a');
+
       link.href = url;
       link.setAttribute('download', `Contract-${bookingId}.pdf`);
       document.body.appendChild(link);
       link.click();
-      link.parentNode.removeChild(link);
+      link.remove();
+      window.URL.revokeObjectURL(url);
+
       toast.success('Contract downloaded successfully!');
     } catch (error) {
+      console.error('Error downloading contract:', error);
       toast.error('Failed to download PDF.');
+    } finally {
+      setDownloadingId(null);
     }
   };
 
-  // Filter Logic
-  const filteredBookings = bookings.filter(b => {
-    const searchLower = searchTerm.toLowerCase();
-    const matchesSearch = b.bookingId.toLowerCase().includes(searchLower) || 
-                          b.equipmentId?.name.toLowerCase().includes(searchLower);
-    
+  const filteredBookings = bookings.filter((booking) => {
+    const bookingId = booking.bookingId?.toLowerCase() || '';
+    const equipmentName = booking.equipmentId?.name?.toLowerCase() || '';
+    const search = searchTerm.toLowerCase();
+
+    const matchesSearch =
+      bookingId.includes(search) || equipmentName.includes(search);
+
     let matchesFilter = true;
-    if (filter === 'Pending') matchesFilter = b.status === 'Pending';
-    if (filter === 'Approved') matchesFilter = b.status === 'Approved' || b.status === 'Active';
-    if (filter === 'Completed') matchesFilter = b.status === 'Completed';
-    
+    if (filter === 'Pending') matchesFilter = booking.status === 'Pending';
+    if (filter === 'Approved') {
+      matchesFilter =
+        booking.status === 'Approved' || booking.status === 'Active';
+    }
+    if (filter === 'Completed') matchesFilter = booking.status === 'Completed';
+
     return matchesSearch && matchesFilter;
   });
 
   const formatDate = (dateString) => {
     if (!dateString) return 'N/A';
-    return new Date(dateString).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+    return new Date(dateString).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
   };
 
   const calculateDays = (start, end) => {
-    if(!start || !end) return 0;
-    const diff = Math.abs(new Date(end) - new Date(start));
-    return Math.ceil(diff / (1000 * 60 * 60 * 24)) || 1;
+    if (!start || !end) return 0;
+
+    const difference = Math.abs(new Date(end) - new Date(start));
+    return Math.ceil(difference / (1000 * 60 * 60 * 24)) || 1;
+  };
+
+  const getBookingImage = (booking) =>
+    booking.equipmentId?.imageUrl ||
+    imageMap[booking.equipmentId?.name] ||
+    DEFAULT_IMAGE;
+
+  const isDownloadable = (booking) =>
+    booking.status === 'Approved' || booking.status === 'Active';
+
+  const getStatusDetails = (status) => {
+    if (status === 'Approved' || status === 'Active') {
+      return {
+        Icon: FiCheckCircle,
+        className: 'bg-green-500/10 text-green-400 border-green-500/20',
+      };
+    }
+
+    if (status === 'Pending') {
+      return {
+        Icon: FiClock,
+        className: 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20',
+      };
+    }
+
+    if (status === 'Rejected' || status === 'Cancelled') {
+      return {
+        Icon: FiXCircle,
+        className: 'bg-red-500/10 text-red-400 border-red-500/20',
+      };
+    }
+
+    return {
+      Icon: FiClock,
+      className: 'bg-gray-500/10 text-gray-400 border-gray-500/20',
+    };
   };
 
   return (
-    <div className="min-h-screen bg-[#0f0f0f] text-white font-sans flex flex-col relative overflow-hidden">
-      <div className="absolute top-0 left-1/4 w-96 h-96 bg-[#43B062] rounded-full blur-[150px] opacity-5 pointer-events-none"></div>
-
+    <div
+      className="min-h-screen bg-[#0f0f0f] text-white flex flex-col w-full"
+      style={{ fontFamily: "'Poppins', sans-serif" }}
+    >
       <Navbar />
 
-      <div className="flex-grow pt-32 pb-20 max-w-6xl mx-auto px-6 w-full relative z-10">
-        
-        {/* Header */}
-        <div className="mb-10 text-center md:text-left">
-          <h1 className="text-3xl md:text-5xl font-serif text-white mb-3 tracking-tight">My Bookings</h1>
-          <p className="text-gray-400 text-sm md:text-base">
+      <main className="pt-32 pb-20 w-full px-6 sm:px-12 lg:px-20 flex-grow max-w-7xl mx-auto">
+        {/* Page heading */}
+        <div className="mb-10 reveal">
+          <div className="flex items-center gap-4 mb-4">
+            <div className="h-px w-8 bg-gray-600" />
+            <span className="text-gray-400 text-xs font-semibold tracking-[0.2em] uppercase">
+              My Rentals
+            </span>
+            <div className="h-px w-8 bg-gray-600" />
+          </div>
+
+          <div className="flex flex-col md:flex-row md:items-end gap-3 md:gap-5">
+            <h1 className="text-4xl md:text-6xl font-serif font-normal tracking-tight leading-none">
+              My
+            </h1>
+            <span className="font-['Dancing_Script'] text-[#43B062]/80 drop-shadow-[0_0_8px_rgba(67,176,98,0.3)] text-4xl md:text-6xl leading-none pb-1">
+              Bookings
+            </span>
+          </div>
+
+          <p className="text-gray-400 text-sm md:text-base max-w-2xl mt-3">
             Manage your past, current, and upcoming rental requests.
           </p>
         </div>
 
-        {/* Filters & Search */}
-        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 mb-8">
+        {/* Filters and search */}
+        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 mb-8 reveal delay-100">
           <div className="flex gap-2 overflow-x-auto pb-2 w-full lg:w-auto hide-scrollbar">
-            {['All Bookings', 'Pending', 'Approved', 'Completed'].map(tab => (
-              <button 
+            {['All Bookings', 'Pending', 'Approved', 'Completed'].map((tab) => (
+              <button
                 key={tab}
                 onClick={() => setFilter(tab)}
                 className={`px-5 py-2 rounded-full whitespace-nowrap text-sm font-medium transition-all duration-300 ${
-                  filter === tab 
-                    ? 'bg-[#43B062] text-black shadow-[0_0_15px_rgba(67,176,98,0.3)]' 
+                  filter === tab
+                    ? 'bg-[#43B062] text-black shadow-[0_0_15px_rgba(67,176,98,0.3)]'
                     : 'bg-[#131313] text-gray-300 border border-[#2a2a2a] hover:border-[#43B062] hover:text-white'
                 }`}
               >
@@ -133,18 +342,22 @@ const TrackBooking = () => {
           </div>
 
           <div className="relative w-full lg:w-80 group">
-            <FiSearch className="absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-500 group-focus-within:text-[#43B062]" size={18} />
-            <input 
-              type="text" 
-              placeholder="Search by Booking ID or equipment..." 
+            <FiSearch
+              className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 group-focus-within:text-[#43B062]"
+              size={18}
+            />
+            <input
+              type="text"
+              placeholder="Search by Booking ID or equipment..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full bg-[#131313] border border-[#2a2a2a] rounded-lg pl-12 pr-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#43B062] transition-colors duration-300"
+              onChange={(event) => setSearchTerm(event.target.value)}
+              className="w-full bg-[#131313] border border-[#2a2a2a] rounded-lg pl-12 pr-10 py-2.5 text-sm text-white focus:outline-none focus:border-[#43B062] transition-colors duration-300"
             />
             {searchTerm && (
-              <button 
-                onClick={() => setSearchTerm('')} 
-                className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-500 hover:text-white"
+              <button
+                onClick={() => setSearchTerm('')}
+                aria-label="Clear search"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-white"
               >
                 <FiX size={16} />
               </button>
@@ -152,222 +365,337 @@ const TrackBooking = () => {
           </div>
         </div>
 
-        {/* Bookings List */}
+        {/* Booking list */}
         {loading ? (
-          <div className="flex justify-center py-20">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#43B062]"></div>
-          </div>
+          /* ✅ Loader component eken fullscreen center-pinned loader.
+             scroll lock + portal support — Navbar/Footer uda overlay venawa,
+             api scroll kalath mee da fixed wela middle eka thiyenawa. */
+          <Loader open={loading} full size="lg" text="Loading your bookings..." />
         ) : filteredBookings.length === 0 ? (
-          <div className="text-center py-20 bg-[#131313]/50 border border-white/5 rounded-3xl">
+          <div className="text-center py-20 bg-[#131313] border border-[#2a2a2a] rounded-2xl">
             <FiClock size={48} className="mx-auto text-gray-600 mb-4" />
-            <h3 className="text-xl text-white font-medium mb-2">No bookings found</h3>
-            <p className="text-gray-500">Try adjusting your search or filter.</p>
+            <h3 className="text-xl text-white font-medium mb-2">
+              No bookings found
+            </h3>
+            <p className="text-gray-500">
+              Try adjusting your search or filter.
+            </p>
           </div>
         ) : (
           <div className="space-y-5">
-            {filteredBookings.map((booking) => {
-              const eqImage = booking.equipmentId?.imageUrl || imageMap[booking.equipmentId?.name] || DEFAULT_IMAGE;
+            {filteredBookings.map((booking, index) => {
+              const { Icon: StatusIcon, className: statusColor } =
+                getStatusDetails(booking.status);
 
-              let StatusIcon = FiClock;
-              let statusColor = 'bg-gray-500/10 text-gray-400 border-gray-500/20';
-              if (booking.status === 'Approved' || booking.status === 'Active') {
-                StatusIcon = FiCheckCircle;
-                statusColor = 'bg-green-500/10 text-green-400 border-green-500/20';
-              } else if (booking.status === 'Pending') {
-                statusColor = 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20';
-              } else if (booking.status === 'Rejected' || booking.status === 'Cancelled') {
-                StatusIcon = FiXCircle;
-                statusColor = 'bg-red-500/10 text-red-400 border-red-500/20';
-              }
+              // ✅ FIX: Static literal class from array — no dynamic purge
+              const delayClass = REVEAL_DELAY_CLASSES[index % 4];
 
               return (
-                <div key={booking._id} className="bg-[#131313]/80 backdrop-blur-xl border border-white/5 rounded-2xl p-5 flex flex-col md:flex-row items-center gap-6 hover:border-[#43B062]/30 transition-all duration-300 group">
-                  
-                  <div className="w-full md:w-40 h-32 bg-[#0a0a0a] rounded-xl overflow-hidden flex-shrink-0 relative">
-                    <img 
-                      src={eqImage} 
-                      alt={booking.equipmentId?.name || 'Equipment'} 
-                      className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700" 
+                <article
+                  key={booking._id}
+                  className={`bg-[#131313] border border-[#2a2a2a] rounded-2xl p-5 flex flex-col md:flex-row items-center gap-6 hover:border-[#43B062]/40 transition-all duration-300 group reveal ${delayClass}`}
+                >
+                  {/* Clickable equipment image */}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedBooking(booking)}
+                    aria-label={`View details for ${booking.equipmentId?.name || 'booking'}`}
+                    className="w-full md:w-40 h-32 bg-[#0a0a0a] rounded-xl overflow-hidden flex-shrink-0 relative border border-[#2a2a2a] cursor-pointer"
+                  >
+                    <img
+                      src={getBookingImage(booking)}
+                      alt={booking.equipmentId?.name || 'Equipment'}
+                      className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
                     />
-                  </div>
+                    <span className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center pointer-events-none">
+                      <FiEye size={22} className="text-[#43B062]" />
+                    </span>
+                  </button>
 
-                  <div className="flex-1 w-full flex flex-col justify-between h-full py-1">
+                  <div className="flex-1 w-full flex flex-col justify-between py-1">
                     <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-4">
                       <div>
                         <div className="flex items-center gap-3 mb-2">
-                          <p className="text-xs font-mono text-gray-500 bg-white/5 px-2 py-1 rounded">ID: {booking.bookingId}</p>
-                          <span className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border ${statusColor}`}>
-                            <StatusIcon size={12} /> {booking.status}
+                          <p className="text-xs font-mono text-gray-500 bg-[#1a1a1a] border border-[#2a2a2a] px-2 py-1 rounded">
+                            ID: {booking.bookingId}
+                          </p>
+                          <span
+                            className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border ${statusColor}`}
+                          >
+                            <StatusIcon size={12} />
+                            {booking.status}
                           </span>
                         </div>
-                        <h3 className="text-xl font-bold text-white mb-1 group-hover:text-[#43B062] transition-colors">{booking.equipmentId?.name || 'Unknown Equipment'}</h3>
+
+                        {/* Clickable equipment title */}
+                        <button
+                          type="button"
+                          onClick={() => setSelectedBooking(booking)}
+                          className="text-left text-xl font-bold text-white mb-1 cursor-pointer group-hover:text-[#43B062] hover:underline decoration-[#43B062]/50 underline-offset-4 transition-colors"
+                          aria-label={`View details for ${booking.equipmentId?.name || 'booking'}`}
+                        >
+                          {booking.equipmentId?.name || 'Unknown Equipment'}
+                        </button>
+
                         <p className="text-sm text-gray-400 flex items-center gap-2">
-                          <FiClock size={14} /> {formatDate(booking.startDate)} &nbsp;&mdash;&nbsp; {formatDate(booking.endDate)}
+                          <FiClock size={14} />
+                          {formatDate(booking.startDate)}
+                          <span>—</span>
+                          {formatDate(booking.endDate)}
                         </p>
                       </div>
-                      
+
                       <div className="text-left md:text-right">
                         <p className="text-xs text-gray-500 mb-1">Total Amount</p>
-                        <p className="text-xl font-black text-[#43B062]">LKR {booking.totalFee?.toLocaleString()}</p>
+                        <p className="text-xl font-black text-[#43B062]">
+                          LKR {booking.totalFee?.toLocaleString() || '0'}
+                        </p>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap gap-3 mt-auto pt-4 border-t border-white/5">
-                      {/* මෙතන තමයි වෙනස් වුණේ. දැන් Popup එකක් එනවා */}
-                      <button 
+                    <div className="flex flex-wrap gap-3 mt-auto pt-4 border-t border-[#2a2a2a]">
+                      <ActionButton
+                        variant="ghost"
                         onClick={() => setSelectedBooking(booking)}
-                        className="flex items-center gap-2 px-5 py-2.5 bg-[#1a1a1a] border border-[#2a2a2a] text-gray-300 rounded-lg text-sm font-medium hover:bg-[#2a2a2a] hover:text-white transition-all"
                       >
-                        <FiEye size={16} /> View Details
-                      </button>
-                      
-                      {(booking.status === 'Approved' || booking.status === 'Active') && (
-                        <button 
-                          onClick={() => handleDownloadPDF(booking._id, booking.bookingId)} 
-                          className="flex items-center gap-2 px-5 py-2.5 bg-[#43B062] text-black rounded-lg text-sm font-bold hover:bg-[#369a50] hover:shadow-[0_5px_15px_-5px_rgba(67,176,98,0.5)] transition-all"
+                        <FiEye size={16} />
+                        View Details
+                      </ActionButton>
+
+                      {isDownloadable(booking) && (
+                        <ActionButton
+                          variant="primary"
+                          disabled={downloadingId === booking._id}
+                          onClick={() =>
+                            handleDownloadPDF(booking._id, booking.bookingId)
+                          }
                         >
-                          <FiDownload size={16} /> Download Contract
-                        </button>
+                          <FiDownload size={16} />
+                          {downloadingId === booking._id
+                            ? 'Downloading...'
+                            : 'Download Contract'}
+                        </ActionButton>
                       )}
                     </div>
                   </div>
-                </div>
+                </article>
               );
             })}
           </div>
         )}
-      </div>
+      </main>
 
       <Footer />
 
-      {/* --- VIEW DETAILS POPUP (GLASSMORPHISM) --- */}
+      {/* Booking details popup */}
       {selectedBooking && (
-        <div className="fixed inset-0 z-[999] flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-md transition-opacity duration-300">
-          
-          <div className="bg-[#131313]/90 backdrop-blur-3xl border border-white/10 rounded-3xl w-full max-w-2xl shadow-[0_20px_50px_rgba(0,0,0,0.5)] relative flex flex-col max-h-[90vh] overflow-hidden animate-fade-in-up">
-            
-            {/* Header */}
-            <div className="px-6 py-5 border-b border-white/10 flex justify-between items-center bg-[#1a1a1a]/50">
+        <div
+          className="fixed inset-0 z-[999] flex items-center justify-center px-4"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setSelectedBooking(null);
+            }
+          }}
+        >
+          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" />
+
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="booking-details-title"
+            className="relative bg-[#1a1a1a] border border-[#2a2a2a] rounded-2xl w-full max-w-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden"
+          >
+            {/* Popup header */}
+            <div className="px-6 py-5 border-b border-[#2a2a2a] flex justify-between items-center">
               <div>
-                <h2 className="text-xl font-bold text-white tracking-tight">Booking Details</h2>
-                <p className="text-gray-400 text-xs mt-1">ID: {selectedBooking.bookingId}</p>
+                <h2
+                  id="booking-details-title"
+                  className="text-xl font-semibold text-white tracking-tight"
+                >
+                  Booking Details
+                </h2>
+                <p className="text-gray-500 text-xs mt-1 font-mono">
+                  ID: {selectedBooking.bookingId}
+                </p>
               </div>
-              <button 
+
+              <button
+                type="button"
                 onClick={() => setSelectedBooking(null)}
-                className="bg-white/5 text-gray-400 hover:text-white hover:bg-white/10 p-2 rounded-full transition-all duration-300"
+                aria-label="Close booking details"
+                className="bg-[#131313] border border-[#2a2a2a] text-gray-400 hover:text-white hover:border-white/40 p-2 rounded-full transition-all"
               >
                 <FiX size={20} />
               </button>
             </div>
 
-            {/* Scrollable Content */}
+            {/* Popup content */}
             <div className="p-6 sm:p-8 overflow-y-auto custom-scrollbar flex-grow">
-              
-              {/* Equipment Info Card */}
-              <div className="flex flex-col sm:flex-row gap-5 items-center bg-[#0a0a0a] p-4 rounded-2xl border border-white/5 mb-6">
-                <img 
-                  src={selectedBooking.equipmentId?.imageUrl || imageMap[selectedBooking.equipmentId?.name] || DEFAULT_IMAGE} 
-                  alt={selectedBooking.equipmentId?.name} 
-                  className="w-24 h-24 object-cover rounded-xl border border-[#2a2a2a]" 
+              {/* Equipment information */}
+              <div className="flex flex-col sm:flex-row gap-5 items-center bg-[#131313] p-4 rounded-xl border border-[#2a2a2a] mb-6">
+                <img
+                  src={getBookingImage(selectedBooking)}
+                  alt={selectedBooking.equipmentId?.name || 'Equipment'}
+                  className="w-24 h-24 object-cover rounded-xl border border-[#2a2a2a]"
                 />
                 <div className="text-center sm:text-left">
-                  <p className="text-xs text-[#43B062] font-bold uppercase tracking-wider mb-1">{selectedBooking.equipmentId?.category}</p>
-                  <h3 className="text-xl font-bold text-white mb-1">{selectedBooking.equipmentId?.name}</h3>
-                  <p className="text-gray-500 text-sm">{selectedBooking.equipmentId?.equipmentCode}</p>
+                  <p className="text-xs text-[#43B062] font-bold uppercase tracking-wider mb-1">
+                    {selectedBooking.equipmentId?.category || 'Equipment'}
+                  </p>
+                  <h3 className="text-xl font-semibold text-white mb-1">
+                    {selectedBooking.equipmentId?.name || 'Unknown Equipment'}
+                  </h3>
+                  <p className="text-gray-500 text-sm font-mono">
+                    {selectedBooking.equipmentId?.equipmentCode || ''}
+                  </p>
                 </div>
               </div>
 
-              {/* Status Box */}
-              <div className={`p-4 rounded-xl border mb-6 flex items-center justify-between ${
-                selectedBooking.status === 'Approved' || selectedBooking.status === 'Active' ? 'bg-green-500/10 border-green-500/30 text-green-400' :
-                selectedBooking.status === 'Pending' ? 'bg-yellow-500/10 border-yellow-500/30 text-yellow-400' :
-                'bg-red-500/10 border-red-500/30 text-red-400'
-              }`}>
-                <div className="flex items-center gap-3">
-                  {selectedBooking.status === 'Pending' ? <FiClock size={24} /> : 
-                   selectedBooking.status === 'Approved' || selectedBooking.status === 'Active' ? <FiCheckCircle size={24} /> : 
-                   <FiXCircle size={24} />}
-                  <div>
-                    <p className="font-bold text-sm">Booking Status: {selectedBooking.status}</p>
-                    <p className="text-xs opacity-80 mt-0.5">Last updated: {formatDate(selectedBooking.updatedAt || new Date())}</p>
-                  </div>
+              {/* Status */}
+              <div
+                className={`p-4 rounded-xl border mb-6 flex items-center gap-3 ${
+                  selectedBooking.status === 'Approved' ||
+                  selectedBooking.status === 'Active'
+                    ? 'bg-green-500/10 border-green-500/30 text-green-400'
+                    : selectedBooking.status === 'Pending'
+                      ? 'bg-yellow-500/10 border-yellow-500/30 text-yellow-400'
+                      : 'bg-red-500/10 border-red-500/30 text-red-400'
+                }`}
+              >
+                {selectedBooking.status === 'Pending' ? (
+                  <FiClock size={24} />
+                ) : selectedBooking.status === 'Approved' ||
+                  selectedBooking.status === 'Active' ? (
+                  <FiCheckCircle size={24} />
+                ) : (
+                  <FiXCircle size={24} />
+                )}
+
+                <div>
+                  <p className="font-semibold text-sm">
+                    Booking Status: {selectedBooking.status}
+                  </p>
+                  <p className="text-xs opacity-80 mt-0.5">
+                    Last updated:{' '}
+                    {formatDate(selectedBooking.updatedAt || new Date())}
+                  </p>
                 </div>
               </div>
 
-              {/* Rental Details Grid */}
+              {/* Rental dates */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
-                <div className="bg-[#0a0a0a] p-4 rounded-xl border border-white/5">
+                <div className="bg-[#131313] p-4 rounded-xl border border-[#2a2a2a]">
                   <div className="flex items-center gap-2 text-gray-400 text-xs mb-1">
-                    <FiCalendar size={14} className="text-[#43B062]"/> Start Date
+                    <FiCalendar size={14} className="text-[#43B062]" />
+                    Start Date
                   </div>
-                  <p className="text-white font-medium">{formatDate(selectedBooking.startDate)}</p>
+                  <p className="text-white font-medium">
+                    {formatDate(selectedBooking.startDate)}
+                  </p>
                 </div>
-                <div className="bg-[#0a0a0a] p-4 rounded-xl border border-white/5">
+
+                <div className="bg-[#131313] p-4 rounded-xl border border-[#2a2a2a]">
                   <div className="flex items-center gap-2 text-gray-400 text-xs mb-1">
-                    <FiCalendar size={14} className="text-[#43B062]"/> End Date
+                    <FiCalendar size={14} className="text-[#43B062]" />
+                    End Date
                   </div>
-                  <p className="text-white font-medium">{formatDate(selectedBooking.endDate)}</p>
+                  <p className="text-white font-medium">
+                    {formatDate(selectedBooking.endDate)}
+                  </p>
                 </div>
               </div>
 
-              {/* Financial Breakdown */}
-              <div className="bg-[#0a0a0a] p-5 rounded-xl border border-white/5 mb-6">
-                <h4 className="text-sm font-semibold text-gray-300 mb-4 border-b border-white/10 pb-2">Payment Summary</h4>
+              {/* Payment summary */}
+              <div className="bg-[#131313] p-5 rounded-xl border border-[#2a2a2a] mb-6">
+                <h4 className="text-sm font-semibold text-gray-300 mb-4 border-b border-[#2a2a2a] pb-2">
+                  Payment Summary
+                </h4>
+
                 <div className="space-y-3 text-sm">
                   <div className="flex justify-between text-gray-400">
                     <span>Daily Rate</span>
-                    <span className="text-white">LKR {selectedBooking.equipmentId?.dailyRate?.toLocaleString() || 'N/A'}</span>
+                    <span className="text-white">
+                      LKR{' '}
+                      {selectedBooking.equipmentId?.dailyRate?.toLocaleString() ||
+                        'N/A'}
+                    </span>
                   </div>
+
                   <div className="flex justify-between text-gray-400">
                     <span>Duration</span>
-                    <span className="text-white">{calculateDays(selectedBooking.startDate, selectedBooking.endDate)} Days</span>
+                    <span className="text-white">
+                      {calculateDays(
+                        selectedBooking.startDate,
+                        selectedBooking.endDate
+                      )}{' '}
+                      Days
+                    </span>
                   </div>
+
                   <div className="flex justify-between text-gray-400">
-                    <span className="flex items-center gap-1"><FiShield size={14}/> Security Deposit</span>
-                    <span className="text-white">LKR {selectedBooking.equipmentId?.securityDeposit?.toLocaleString() || '5,000'}</span>
+                    <span className="flex items-center gap-1">
+                      <FiShield size={14} />
+                      Security Deposit
+                    </span>
+                    <span className="text-white">
+                      LKR{' '}
+                      {selectedBooking.equipmentId?.securityDeposit?.toLocaleString() ||
+                        '5,000'}
+                    </span>
                   </div>
-                  <div className="flex justify-between items-center pt-3 border-t border-white/10 mt-2">
+
+                  <div className="flex justify-between items-center pt-3 border-t border-[#2a2a2a] mt-2">
                     <span className="text-white font-semibold">Total Amount</span>
-                    <span className="text-xl font-black text-[#43B062]">LKR {selectedBooking.totalFee?.toLocaleString()}</span>
+                    <span className="text-xl font-black text-[#43B062]">
+                      LKR {selectedBooking.totalFee?.toLocaleString() || '0'}
+                    </span>
                   </div>
                 </div>
               </div>
 
-              {/* Notes (If any) */}
+              {/* Optional notes */}
               {selectedBooking.notes && (
-                <div className="bg-[#0a0a0a] p-4 rounded-xl border border-white/5">
+                <div className="bg-[#131313] p-4 rounded-xl border border-[#2a2a2a]">
                   <div className="flex items-center gap-2 text-gray-400 text-xs mb-2">
-                    <FiFileText size={14} className="text-[#43B062]"/> Special Requests / Notes
+                    <FiFileText size={14} className="text-[#43B062]" />
+                    Special Requests / Notes
                   </div>
-                  <p className="text-gray-300 text-sm leading-relaxed">{selectedBooking.notes}</p>
+                  <p className="text-gray-300 text-sm leading-relaxed">
+                    {selectedBooking.notes}
+                  </p>
                 </div>
               )}
-
             </div>
 
-            {/* Footer Actions */}
-            <div className="px-6 py-4 border-t border-white/10 bg-[#1a1a1a]/80 flex flex-col sm:flex-row gap-3">
-              <button 
-                onClick={() => setSelectedBooking(null)}
-                className="w-full sm:w-auto flex-1 bg-transparent border border-white/20 text-white font-medium py-3 rounded-xl hover:bg-white/5 transition-all"
-              >
+            {/* Popup actions */}
+            <div className="px-6 py-4 border-t border-[#2a2a2a] flex flex-col sm:flex-row gap-3">
+              <ActionButton variant="ghost" full onClick={() => setSelectedBooking(null)}>
                 Close
-              </button>
-              
-              {(selectedBooking.status === 'Approved' || selectedBooking.status === 'Active') && (
-                <button 
-                  onClick={() => handleDownloadPDF(selectedBooking._id, selectedBooking.bookingId)} 
-                  className="w-full sm:w-auto flex-1 bg-[#43B062] text-black font-bold py-3 rounded-xl hover:bg-[#369a50] hover:shadow-[0_5px_15px_-5px_rgba(67,176,98,0.5)] transition-all flex items-center justify-center gap-2"
+              </ActionButton>
+
+              {isDownloadable(selectedBooking) && (
+                <ActionButton
+                  variant="primary"
+                  full
+                  disabled={downloadingId === selectedBooking._id}
+                  onClick={() =>
+                    handleDownloadPDF(
+                      selectedBooking._id,
+                      selectedBooking.bookingId
+                    )
+                  }
                 >
-                  <FiDownload size={18} /> Download PDF Contract
-                </button>
+                  <FiDownload size={18} />
+                  {downloadingId === selectedBooking._id
+                    ? 'Downloading...'
+                    : 'Download PDF Contract'}
+                </ActionButton>
               )}
             </div>
-
-          </div>
+          </section>
         </div>
       )}
-
     </div>
   );
 };

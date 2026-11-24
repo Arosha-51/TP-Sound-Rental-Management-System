@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { useNavigate, useSearchParams } from 'react-router-dom'; // useSearchParams එකතු කළා
-import { FiSearch, FiFilter, FiX } from 'react-icons/fi';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { FiSearch, FiFilter, FiX, FiArrowRight } from 'react-icons/fi';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
+import Loader from '../components/Loader';
 
 // Image imports
 import maxtoneDrumKit from '../assets/Gear_Maxtone_Drum_Kit.jpg';
@@ -26,22 +27,73 @@ const imageMap = {
   'Red Sunburst Electric Bass Guitar': redBass,
 };
 
+const DEFAULT_IMAGE = 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?q=80&w=1000&auto=format&fit=crop';
 const API_URL = 'http://localhost:5000/api';
+
+const getMainImage = (eq) => eq.imageUrl || imageMap[eq.name] || DEFAULT_IMAGE;
+
+/* =====================================================================
+   LOCAL ACTION BUTTON (NeonButton replacement — self-contained)
+   ===================================================================== */
+function ActionButton({ children, onClick, type = 'button', disabled = false, full = false, className = '', ...props }) {
+  const [ripples, setRipples] = useState([]);
+
+  const base =
+    'relative overflow-hidden group/btn inline-flex items-center justify-center gap-2 ' +
+    'bg-[#43B062] text-black font-bold rounded-xl px-7 py-2.5 text-sm cursor-pointer ' +
+    'select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#43B062] ' +
+    'transition-all duration-300 ease-out will-change-transform ' +
+    'shadow-[0_4px_14px_-4px_rgba(67,176,98,0.5)] hover:bg-[#4dc76f] ' +
+    'hover:-translate-y-1 hover:scale-[1.02] active:scale-[0.96] active:duration-75 ' +
+    'hover:shadow-[0_12px_28px_-8px_rgba(67,176,98,0.65),0_0_0_1px_rgba(67,176,98,0.4)] ' +
+    'disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:scale-100 disabled:bg-[#2a2a2a] disabled:text-gray-500 disabled:shadow-none';
+
+  const handleClick = (e) => {
+    if (disabled) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const size = Math.max(rect.width, rect.height) * 2;
+    const ripple = {
+      id: Date.now(),
+      size,
+      x: e.clientX - rect.left - size / 2,
+      y: e.clientY - rect.top - size / 2,
+    };
+    setRipples((r) => [...r, ripple]);
+    setTimeout(() => setRipples((r) => r.filter((item) => item.id !== ripple.id)), 600);
+    if (onClick) onClick(e);
+  };
+
+  return (
+    <button type={type} disabled={disabled} onClick={handleClick} className={`${base} ${full ? 'w-full' : ''} ${className}`} {...props}>
+      {/* Hover shine sweep */}
+      <span className="absolute inset-0 pointer-events-none">
+        <span className="absolute top-0 left-0 h-full w-1/2 -translate-x-[150%] bg-gradient-to-r from-transparent via-white/25 to-transparent skew-x-[-20deg] transition-transform duration-700 ease-out group-hover/btn:translate-x-[350%]"></span>
+      </span>
+      {/* Click ripples */}
+      {ripples.map((r) => (
+        <span
+          key={r.id}
+          className="absolute rounded-full bg-white/30 pointer-events-none animate-[ripple_0.6s_ease-out_forwards]"
+          style={{ width: r.size, height: r.size, left: r.x, top: r.y }}
+        ></span>
+      ))}
+      <span className="relative z-10 inline-flex items-center gap-2">{children}</span>
+    </button>
+  );
+}
 
 function Catalog() {
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams(); // URL params අල්ලගන්න
-  
-  // URL එකේ 'category' තියෙනවා නම් ඒක ගන්නවා, නැත්නම් 'All' ගන්නවා
+  const [searchParams, setSearchParams] = useSearchParams();
+
   const categoryParam = searchParams.get('category') || 'All';
-  
+
   const [equipment, setEquipment] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState(categoryParam);
   const [searchTerm, setSearchTerm] = useState('');
 
-  // URL එක වෙනස් වෙද්දී (උදා: වෙන page එකකින් එද්දී) State එක update කරන්න
   useEffect(() => {
     setSelectedCategory(categoryParam);
   }, [categoryParam]);
@@ -62,7 +114,6 @@ function Catalog() {
     fetchEquipment();
   }, []);
 
-  // Scroll Reveal Animation Logic
   useEffect(() => {
     const observer = new IntersectionObserver((entries) => {
       entries.forEach(entry => {
@@ -74,17 +125,16 @@ function Catalog() {
 
     document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
     return () => observer.disconnect();
-  }, [equipment, selectedCategory, searchTerm]); 
+  }, [equipment, selectedCategory, searchTerm]);
 
   const categories = ['All', 'Guitars & Basses', 'Keyboards & Synth', 'Drums & Percussion', 'PA & Lighting'];
 
-  // Category එක click කරද්දී URL එකත් එක්ක update කරන්න
   const handleCategoryChange = (cat) => {
     setSelectedCategory(cat);
     if (cat === 'All') {
-      setSearchParams({}); // 'All' නම් URL එකේ තියෙන category අයින් කරනවා
+      setSearchParams({});
     } else {
-      setSearchParams({ category: cat }); // අලුත් category එක URL එකට දානවා
+      setSearchParams({ category: cat });
     }
   };
 
@@ -117,7 +167,7 @@ function Catalog() {
               Catalog
             </span>
           </div>
-          
+
           <p className="text-gray-400 text-sm md:text-base max-w-2xl">
             Browse our complete collection of top-tier musical gear.
           </p>
@@ -129,8 +179,8 @@ function Catalog() {
             {categories.map((cat) => (
               <button
                 key={cat}
-                onClick={() => handleCategoryChange(cat)} // අලුත් Function එක
-                className={`px-5 py-2 rounded-full whitespace-nowrap text-sm font-medium transition-all duration-300 ${selectedCategory === cat
+                onClick={() => handleCategoryChange(cat)}
+                className={`px-5 py-2 rounded-full whitespace-nowrap text-sm font-medium transition-all duration-300 cursor-pointer ${selectedCategory === cat
                     ? 'bg-[#43B062] text-black shadow-[0_0_15px_rgba(67,176,98,0.3)]'
                     : 'bg-[#131313] text-gray-300 border border-[#2a2a2a] hover:border-[#43B062] hover:text-white'
                   }`}
@@ -150,9 +200,9 @@ function Catalog() {
               className="w-full bg-[#131313] border border-[#2a2a2a] rounded-lg pl-12 pr-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#43B062] transition-colors duration-300"
             />
             {searchTerm && (
-              <button 
-                onClick={() => setSearchTerm('')} 
-                className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-500 hover:text-white"
+              <button
+                onClick={() => setSearchTerm('')}
+                className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-500 hover:text-white cursor-pointer"
               >
                 <FiX size={16} />
               </button>
@@ -162,7 +212,7 @@ function Catalog() {
 
         {/* Grid */}
         {loading ? (
-          <div className="text-center py-32 text-[#43B062] text-xl animate-pulse">Loading inventory...</div>
+          <Loader size="lg" text="Loading inventory" full />
         ) : error ? (
           <div className="text-center py-32 text-red-400">{error}</div>
         ) : filteredEquipment.length === 0 ? (
@@ -170,12 +220,11 @@ function Catalog() {
             <FiFilter size={48} className="mx-auto text-gray-600 mb-4" />
             <h3 className="text-2xl text-white mb-2">No equipment found</h3>
             <p className="text-gray-400">Try adjusting your search or filters.</p>
-            <button 
-              onClick={() => {setSearchTerm(''); handleCategoryChange('All');}} // Reset කරද්දීත් URL එක අයින් වෙන්න
-              className="mt-6 px-6 py-2 bg-[#131313] border border-[#43B062] text-[#43B062] rounded-lg hover:bg-[#43B062] hover:text-black transition-colors"
-            >
-              Clear All Filters
-            </button>
+            <div className="mt-6 flex justify-center">
+              <ActionButton onClick={() => { setSearchTerm(''); handleCategoryChange('All'); }}>
+                Clear All Filters
+              </ActionButton>
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-6 sm:gap-8">
@@ -186,7 +235,7 @@ function Catalog() {
               >
                 <div className="relative aspect-[4/3] bg-[#1a1a1a] overflow-hidden cursor-pointer" onClick={() => navigate(`/equipment/${item._id}`)}>
                   <img
-                    src={item.imageUrl || imageMap[item.name] || 'https://via.placeholder.com/400x300?text=No+Image'}
+                    src={getMainImage(item)}
                     alt={item.name}
                     className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-1000 ease-out"
                   />
@@ -209,16 +258,20 @@ function Catalog() {
                     <p className="text-[#43B062] font-semibold text-xl mb-4">
                       LKR {item.dailyRate.toLocaleString()} <span className="text-gray-500 text-sm font-normal">/ day</span>
                     </p>
-                    <button
+                    <ActionButton
+                      full
                       disabled={item.status !== 'Available'}
-                      onClick={() => navigate('/book', { state: { equipmentId: item._id, equipment: item } })}
-                      className={`w-full py-3 rounded-lg font-medium text-sm transition-all duration-500 ${item.status === 'Available'
-                          ? 'bg-[#43B062] text-black hover:bg-[#369a50] hover:shadow-[0_0_15px_rgba(67,176,98,0.3)]'
-                          : 'bg-[#2a2a2a] text-gray-500 cursor-not-allowed'
-                        }`}
+                      onClick={() => navigate(`/equipment/${item._id}`)}
+                      className="rounded-lg"
                     >
-                      {item.status === 'Available' ? 'Book Now' : 'Unavailable'}
-                    </button>
+                      {item.status === 'Available' ? (
+                        <>
+                          Book Now <FiArrowRight size={16} className="group-hover/btn:translate-x-1 transition-transform" />
+                        </>
+                      ) : (
+                        'Unavailable'
+                      )}
+                    </ActionButton>
                   </div>
                 </div>
               </div>
