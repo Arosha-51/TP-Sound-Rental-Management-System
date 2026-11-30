@@ -1,24 +1,24 @@
 import { useState, useRef, useEffect, useContext } from 'react';
 import axios from 'axios';
-import { FiUser, FiMail, FiPhone, FiMapPin, FiEdit3, FiCamera, FiCheck, FiX, FiAlertTriangle, FiTrash2 } from 'react-icons/fi';
+import {
+  FiUser, FiMail, FiPhone, FiMapPin, FiEdit3, FiCamera,
+  FiCheck, FiX, FiAlertTriangle, FiTrash2,
+} from 'react-icons/fi';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import Loader from '../components/Loader';
-import { useAuth } from '../context/AuthContext';
 import ImageAdjustModal from '../components/ImageAdjustModal';
 import { cropImage } from '../utils/imageResize';
-
-/* ============================================================
-   ✅ PREMIUM GLASS TOASTS — ToastContext use කරනවා
-   ============================================================ */
 import ToastContext from '../context/ToastContext';
+// ✅ AuthContext eken shared config + helpers — Profile page eke
+//    duplicate API_URL / token logic / user parsing ekak na!
+import { API_URL, buildAuthHeaders, getStoredToken, clearSession, useAuth } from '../context/AuthContext';
 
 const useToast = () => useContext(ToastContext);
 
-const API_URL = 'http://localhost:5000/api';
-
 /* =====================================================================
-   LOCAL ACTION BUTTON (NeonButton replacement — self-contained)
+   LOCAL ACTION BUTTON (self-contained — Navbar eke NavAuthButton eka
+   separate nisa meka me page ekema witharak thiyenawa)
    ===================================================================== */
 function ActionButton({ children, onClick, type = 'button', disabled = false, full = false, variant = 'primary', className = '', ...props }) {
   const [ripples, setRipples] = useState([]);
@@ -64,7 +64,7 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
       y: e.clientY - rect.top - size / 2,
     };
     setRipples((r) => [...r, ripple]);
-    setTimeout(() => setRipples((r) => r.filter((item) => item.id !== ripple.id)), 600);
+    setTimeout(() => setRipples((r) => r.filter((i) => i.id !== ripple.id)), 600);
     if (onClick) onClick(e);
   };
 
@@ -95,16 +95,16 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
 }
 
 /* =====================================================================
-   MY PROFILE PAGE — Premium Glass Toasts Enabled ✨
-   ✅ Profile photo crop confirm එකේදීම backend එකට IMMEDIATELY
-      upload වෙනවා — "Save Changes" press කරන්න ඕනෙ නෑ.
-      Toast text එකත් ඒකට ගැලපෙනවා.
+   MY PROFILE PAGE — Premium Glass Toasts ✨
+   ✅ FIX: token eka dan AuthContext eke 'token' key eken read wenawa.
+      (kalin `stored.token` kiyala ganna eka 401 errors wela thibba!)
+   ✅ FIX: 401 unama clearSession() use karanawa (token + userInfo dekama)
+   ✅ FIX: updateUser() AuthContext eken — Navbar sync instant
    ===================================================================== */
 function Profile() {
   const { user, updateUser, logout } = useAuth();
   const fileInputRef = useRef(null);
 
-  /* ---------- Premium Toast Hook ---------- */
   const { success: notifySuccess, error: notifyError, info: notifyInfo } = useToast();
 
   const [editMode, setEditMode] = useState(false);
@@ -122,7 +122,7 @@ function Profile() {
     address: user?.address || '',
   });
 
-  // Sync form when user data changes (not while editing)
+  // Sync form when user changes (not while editing)
   useEffect(() => {
     if (user && !editMode) {
       setForm({ name: user.name || '', phone: user.phone || '', address: user.address || '' });
@@ -131,15 +131,13 @@ function Profile() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
-  // ---------- Reveal Animations (IntersectionObserver) ----------
+  // Reveal animations
   useEffect(() => {
     const elements = document.querySelectorAll('.reveal');
-
     if (!('IntersectionObserver' in window)) {
       elements.forEach((el) => el.classList.add('active'));
       return;
     }
-
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
@@ -150,7 +148,6 @@ function Profile() {
       },
       { threshold: 0.1 }
     );
-
     elements.forEach((el) => observer.observe(el));
     return () => observer.disconnect();
   }, [user, editMode]);
@@ -189,9 +186,41 @@ function Profile() {
     return ['Invalid Phone Number', msg];
   };
 
-  /* ============================================================
-     ✅ PROFILE IMAGE — crop confirm එකේදීම DB එකට save වෙනවා
-     ============================================================ */
+  /* ---------- Session helpers (AuthContext-backed) ---------- */
+
+  // 🔑 FIX: token eka SEPARATE 'token' key eken — userInfo eke nathi wela thibba.
+  //    getStoredToken() / buildAuthHeaders() AuthContext eken enawa.
+  const getStoredUserId = () => {
+    if (user?._id) return user._id;
+    try {
+      const raw = localStorage.getItem('userInfo');
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed?._id || null;
+    } catch {
+      return null;
+    }
+  };
+
+  const handleSessionExpired = (title = 'Session Expired', msg = 'Please log in again to continue.') => {
+    notifyError(title, msg);
+    clearSession(); // ✅ token + userInfo dekama clean wenawa (orphan na)
+    logout?.();
+  };
+
+  const applyUserUpdate = (serverData) => {
+    if (updateUser) {
+      updateUser(serverData);
+    } else {
+      try {
+        localStorage.setItem('userInfo', JSON.stringify(serverData));
+        window.dispatchEvent(new Event('userUpdated'));
+      } catch {
+        /* ignore */
+      }
+    }
+  };
+
+  /* ---------- Profile image (crop → immediate backend save) ---------- */
   const handleImageSelect = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -213,29 +242,6 @@ function Profile() {
     e.target.value = '';
   };
 
-  const getStoredUser = () => {
-    const storedRaw = localStorage.getItem('userInfo');
-    if (!storedRaw) {
-      notifyError('Session Expired', 'Please log in again to update your profile photo.');
-      return null;
-    }
-    try {
-      return JSON.parse(storedRaw);
-    } catch {
-      notifyError('Session Error', 'Stored session data is invalid. Please log in again.');
-      return null;
-    }
-  };
-
-  const applyUserUpdate = (serverData, stored) => {
-    if (updateUser) {
-      updateUser(serverData);
-    } else {
-      localStorage.setItem('userInfo', JSON.stringify({ ...stored, ...serverData }));
-      window.dispatchEvent(new Event('userUpdated'));
-    }
-  };
-
   const handleImageConfirm = async ({ offset, zoom }) => {
     let cropped;
     try {
@@ -245,8 +251,12 @@ function Profile() {
       return;
     }
 
-    const stored = getStoredUser();
-    if (!stored) {
+    const userId = getStoredUserId();
+    const token = getStoredToken();
+
+    // 🔑 FIX: token nathnam me widiyata clearly error eka pennanawa
+    if (!userId || !token) {
+      handleSessionExpired('Session Expired', 'Please log in again to update your profile photo.');
       setShowImageModal(false);
       setSelectedImage(null);
       return;
@@ -254,35 +264,27 @@ function Profile() {
 
     try {
       setUploadingPhoto(true);
-
-      // ✅ Crop කිරිද කිරිද — backend එකට කෙලින්ම save
       const res = await axios.put(
-        `${API_URL}/users/${stored._id}`,
+        `${API_URL}/users/${userId}`,
         { profileImage: cropped },
         {
-          headers: { Authorization: `Bearer ${stored.token}` },
-          timeout: 30000, // base64 image නිසා timeout වැඩි කළා
+          headers: buildAuthHeaders(), // ✅ Bearer <token> correct key eken
+          timeout: 30000,
         }
       );
 
       const serverData = res.data?.user || res.data;
-
-      // ✅ Navbar / AuthContext එකත් sync වෙනවා — නැහැදැල්ලේ පාරක් refresh ඕනෙ නෑ
-      applyUserUpdate(serverData, stored);
-
+      applyUserUpdate(serverData);
       setProfileImg(serverData.profileImage || cropped);
       setSelectedImage(null);
       setShowImageModal(false);
 
       notifySuccess('Photo Updated!', 'Your profile photo has been updated successfully.');
     } catch (err) {
-      // Upload fail වුණත් UI එකේ preview එක update කරනවා (optimistic) —
-      // user ට "Save Changes" එකෙන් retry කරන්න පුළුවන්
       if (err.response) {
         const status = err.response.status;
         if (status === 401) {
-          notifyError('Session Expired', 'Please log in again to update your photo.');
-          localStorage.removeItem('userInfo');
+          handleSessionExpired('Session Expired', 'Please log in again to update your photo.');
         } else if (status === 413) {
           notifyError('Image Too Large', 'The processed image is too large. Try a smaller photo.');
         } else {
@@ -292,7 +294,7 @@ function Profile() {
         notifyError('Request Timed Out', 'Photo upload took too long. Press "Save Changes" to retry.');
       } else if (err.request) {
         notifyError('Network Error', 'Cannot reach the server. Check your internet connection.');
-        setProfileImg(cropped); // optimistically show it
+        setProfileImg(cropped);
         setShowImageModal(false);
         setSelectedImage(null);
       } else {
@@ -308,7 +310,7 @@ function Profile() {
     setShowImageModal(false);
   };
 
-  // ---------- Save Profile ----------
+  /* ---------- Save profile ---------- */
   const handleSave = async () => {
     const validationError = validate();
     if (validationError) {
@@ -317,25 +319,27 @@ function Profile() {
       return;
     }
 
+    const userId = getStoredUserId();
+    if (!userId || !getStoredToken()) {
+      handleSessionExpired();
+      return;
+    }
+
     try {
       setSaving(true);
-      const stored = getStoredUser();
-      if (!stored) return;
-
       const cleanPhone = form.phone.replace(/\s/g, '');
 
       const res = await axios.put(
-        `${API_URL}/users/${stored._id}`,
+        `${API_URL}/users/${userId}`,
         { ...form, phone: cleanPhone, profileImage: profileImg },
         {
-          headers: { Authorization: `Bearer ${stored.token}` },
+          headers: buildAuthHeaders(),
           timeout: 15000,
         }
       );
 
       const serverData = res.data?.user || res.data;
-
-      applyUserUpdate(serverData, stored);
+      applyUserUpdate(serverData);
 
       setForm({ name: serverData.name || '', phone: serverData.phone || '', address: serverData.address || '' });
       setProfileImg(serverData.profileImage || profileImg);
@@ -346,8 +350,7 @@ function Profile() {
         const status = err.response.status;
         const serverMsg = err.response.data?.message;
         if (status === 401) {
-          notifyError('Session Expired', 'Please log in again to continue.');
-          localStorage.removeItem('userInfo');
+          handleSessionExpired();
         } else if (status === 403) {
           notifyError('Not Authorized', 'You are not allowed to make this change.');
         } else if (status === 404) {
@@ -376,28 +379,30 @@ function Profile() {
     notifyInfo('Edit Cancelled', 'Your changes were discarded.');
   };
 
-  // ---------- Delete Account ----------
+  /* ---------- Delete account ---------- */
   const handleDeleteAccount = async () => {
+    const userId = getStoredUserId();
+    if (!userId || !getStoredToken()) {
+      handleSessionExpired();
+      return;
+    }
+
     try {
       setDeleting(true);
-      const stored = getStoredUser();
-      if (!stored) return;
-
-      await axios.delete(`${API_URL}/users/${stored._id}`, {
-        headers: { Authorization: `Bearer ${stored.token}` },
+      await axios.delete(`${API_URL}/users/${userId}`, {
+        headers: buildAuthHeaders(),
         timeout: 15000,
       });
 
-      localStorage.removeItem('userInfo');
-      if (logout) logout();
+      clearSession();
+      logout?.();
       notifySuccess('Account Deleted', 'Your account and all associated data have been permanently removed.');
       window.location.href = '/';
     } catch (err) {
       if (err.response) {
         const status = err.response.status;
         if (status === 401) {
-          notifyError('Session Expired', 'Please log in again to continue.');
-          localStorage.removeItem('userInfo');
+          handleSessionExpired();
         } else if (status === 403) {
           notifyError('Not Authorized', 'You are not allowed to delete this account.');
         } else if (status === 404) {
@@ -418,7 +423,7 @@ function Profile() {
     }
   };
 
-  // ---------- Not logged in screen ----------
+  /* ---------- Not logged in ---------- */
   if (!user) {
     return (
       <div className="min-h-screen bg-[#0f0f0f] text-white flex flex-col" style={{ fontFamily: "'Poppins', sans-serif" }}>
@@ -439,7 +444,6 @@ function Profile() {
       <Navbar />
 
       <main className="pt-32 pb-20 w-full px-6 sm:px-12 lg:px-20 flex-grow">
-
         {/* Header */}
         <div className="mb-10 reveal">
           <div className="flex items-center gap-4 mb-4">
@@ -461,7 +465,6 @@ function Profile() {
 
         {/* ===== Profile Card ===== */}
         <section className="bg-[#131313] border border-[#2a2a2a] rounded-2xl overflow-hidden reveal delay-100">
-
           {/* Banner */}
           <div className="h-36 bg-gradient-to-r from-[#43B062]/25 via-[#43B062]/5 to-[#131313] border-b border-[#2a2a2a] relative">
             <div className="absolute -bottom-14 left-8 sm:left-12">
@@ -472,7 +475,6 @@ function Profile() {
                   ) : (
                     <span className="text-black text-5xl font-bold">{initials}</span>
                   )}
-                  {/* ✅ Uploading overlay */}
                   {uploadingPhoto && (
                     <div className="absolute inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center">
                       <div className="w-8 h-8 border-2 border-[#43B062] border-t-transparent rounded-full animate-spin"></div>
@@ -509,7 +511,6 @@ function Profile() {
                     <FiX size={15} /> Cancel
                   </ActionButton>
                 )}
-
                 {editMode ? (
                   <ActionButton onClick={handleSave} disabled={saving || uploadingPhoto}>
                     <FiCheck size={15} /> {saving ? 'Saving...' : 'Save Changes'}
@@ -524,7 +525,6 @@ function Profile() {
 
             {/* ===== Details Grid ===== */}
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-              {/* Full Name */}
               <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-5 reveal delay-100">
                 <label className="flex items-center gap-2 text-gray-500 text-xs font-semibold tracking-wider uppercase mb-3">
                   <FiUser size={14} className="text-[#43B062]" /> Full Name
@@ -536,7 +536,6 @@ function Profile() {
                 )}
               </div>
 
-              {/* Email — Locked */}
               <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-5 select-none overflow-hidden cursor-not-allowed opacity-70 reveal delay-200" title="Email cannot be changed">
                 <label className="flex items-center gap-2 text-gray-500 text-xs font-semibold tracking-wider uppercase mb-3">
                   <FiMail size={14} className="text-gray-600" /> Email
@@ -546,7 +545,6 @@ function Profile() {
                 </div>
               </div>
 
-              {/* Phone */}
               <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-5 reveal delay-300">
                 <label className="flex items-center gap-2 text-gray-500 text-xs font-semibold tracking-wider uppercase mb-3">
                   <FiPhone size={14} className="text-[#43B062]" /> Contact Number
@@ -569,7 +567,6 @@ function Profile() {
                 )}
               </div>
 
-              {/* Address */}
               <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-5 md:col-span-2 xl:col-span-3 reveal delay-100">
                 <label className="flex items-center gap-2 text-gray-500 text-xs font-semibold tracking-wider uppercase mb-3">
                   <FiMapPin size={14} className="text-[#43B062]" /> Address
@@ -608,21 +605,18 @@ function Profile() {
         onClose={handleImageModalClose}
       />
 
-      {/* ===== Delete Confirmation Modal ===== */}
+      {/* Delete Confirmation Modal */}
       {showDeleteModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
           <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => !deleting && setShowDeleteModal(false)}></div>
-
           <div className="relative bg-[#1a1a1a] border border-[#2a2a2a] rounded-2xl p-8 max-w-md w-full shadow-2xl">
             <div className="w-14 h-14 rounded-full bg-red-500/10 border border-red-500/40 flex items-center justify-center mb-5">
               <FiAlertTriangle size={26} className="text-red-400" />
             </div>
-
             <h3 className="text-xl font-semibold mb-2">Delete Account?</h3>
             <p className="text-gray-400 text-sm mb-6">
               Are you sure you want to permanently delete your account <span className="text-white font-medium">{user.name}</span>? All your rental history and personal data will be erased. <span className="text-red-400">This cannot be undone.</span>
             </p>
-
             <div className="flex gap-3">
               <ActionButton variant="ghost" full onClick={() => setShowDeleteModal(false)} disabled={deleting}>
                 Cancel
@@ -635,7 +629,6 @@ function Profile() {
         </div>
       )}
 
-      {/* Loaders mount ONLY while loading */}
       {saving && <Loader size="md" text="Saving your profile..." />}
       {deleting && <Loader size="md" text="Deleting your account..." />}
 

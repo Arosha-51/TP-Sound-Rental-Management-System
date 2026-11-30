@@ -12,7 +12,9 @@ import {
   FiShield,
   FiFileText,
 } from 'react-icons/fi';
-import toast from 'react-hot-toast';
+// 🔄 FIX: react-hot-toast direct use eka ain — Premium Glass toasts useToast() eken
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import Loader from '../components/Loader';
@@ -134,7 +136,31 @@ const API_URL = 'http://localhost:5000/api';
    ===================================================================== */
 const REVEAL_DELAY_CLASSES = ['delay-100', 'delay-200', 'delay-300', 'delay-400'];
 
+/* =====================================================================
+   🔑 NEW HELPER: Token eka kiyawanna — 'token' key eken hari,
+   nathnam 'userInfo' object eken hari (old sessions / fallback).
+   ===================================================================== */
+const getStoredToken = () => {
+  // 1) Primary: 'token' key eken (AuthContext eken save wena thana)
+  const direct = localStorage.getItem('token');
+  if (direct) return direct;
+
+  // 2) Fallback: userInfo object eke token field eka thiyenawada balanna
+  try {
+    const storedUser = JSON.parse(localStorage.getItem('userInfo') || 'null');
+    return storedUser?.token || null;
+  } catch {
+    return null;
+  }
+};
+
 const TrackBooking = () => {
+  // 🔄 Premium glass toasts + logged-in user
+  // ✅ FIX: `info` destructure ekata add kala (handleDownloadPDF eke info?.() use wena nisa)
+  const { success, error, info } = useToast() || {};
+  const auth = useAuth();
+  const { user } = auth || {};
+
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -142,14 +168,23 @@ const TrackBooking = () => {
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [downloadingId, setDownloadingId] = useState(null);
 
+  // 🆕 FIX: logged-in customer ge bookings witharak backend eken (JWT eken)
+  // (kalin GET /api/bookings eken okkoma users ge bookings awo)
   useEffect(() => {
     const fetchBookings = async () => {
       try {
-        const response = await axios.get(`${API_URL}/bookings`);
+        // 🔑 FIX: token read eka helper eken — 'token' key nathnam
+        // 'userInfo' object eken fallback karanawa (401 error eka fix)
+        const token = getStoredToken();
+
+        const response = await axios.get(`${API_URL}/bookings/my`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
         setBookings(response.data);
-      } catch (error) {
-        console.error('Error loading bookings:', error);
-        toast.error('Failed to load bookings.');
+      } catch (err) {
+        console.error('Error loading bookings:', err);
+        // 🔄 FIX: premium glass error toast (kalin: raw white toast)
+        error?.('Load Failed', 'Failed to load your bookings. Please try again.');
       } finally {
         setLoading(false);
       }
@@ -196,8 +231,15 @@ const TrackBooking = () => {
   const handleDownloadPDF = async (id, bookingId) => {
     try {
       setDownloadingId(id);
+      // 🔄 FIX: premium glass info toast — download start
+      info?.('Preparing Contract', 'Your rental contract PDF is being generated...');
+
+      // 🔑 FIX: contract download ekatath token eka yawanawa (protect route nisa)
+      const token = getStoredToken();
+
       const response = await axios.get(`${API_URL}/bookings/${id}/contract`, {
         responseType: 'blob',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
 
       const url = window.URL.createObjectURL(new Blob([response.data]));
@@ -210,16 +252,27 @@ const TrackBooking = () => {
       link.remove();
       window.URL.revokeObjectURL(url);
 
-      toast.success('Contract downloaded successfully!');
-    } catch (error) {
-      console.error('Error downloading contract:', error);
-      toast.error('Failed to download PDF.');
+      // 🔄 FIX: premium glass success toast (kalin: raw white toast)
+      success?.('Contract Downloaded!', `Rental contract ${bookingId} saved to your device.`);
+    } catch (err) {
+      console.error('Error downloading contract:', err);
+      // 🔄 FIX: premium glass error toast
+      error?.('Download Failed', 'Could not download the PDF contract. Please try again.');
     } finally {
       setDownloadingId(null);
     }
   };
 
-  const filteredBookings = bookings.filter((booking) => {
+  // 🆕 FIX: My Bookings page eka logged-in customer ge bookings witharak
+  // (GET /api/bookings eken okkoma users ge bookings enawa — customer filter karanawa)
+  const myBookings = user
+    ? bookings.filter((booking) => {
+        const customerId = booking.customerId?._id || booking.customerId;
+        return String(customerId) === String(user._id || user.id);
+      })
+    : bookings;
+
+  const filteredBookings = myBookings.filter((booking) => {
     const bookingId = booking.bookingId?.toLowerCase() || '';
     const equipmentName = booking.equipmentId?.name?.toLowerCase() || '';
     const search = searchTerm.toLowerCase();
@@ -367,9 +420,6 @@ const TrackBooking = () => {
 
         {/* Booking list */}
         {loading ? (
-          /* ✅ Loader component eken fullscreen center-pinned loader.
-             scroll lock + portal support — Navbar/Footer uda overlay venawa,
-             api scroll kalath mee da fixed wela middle eka thiyenawa. */
           <Loader open={loading} full size="lg" text="Loading your bookings..." />
         ) : filteredBookings.length === 0 ? (
           <div className="text-center py-20 bg-[#131313] border border-[#2a2a2a] rounded-2xl">

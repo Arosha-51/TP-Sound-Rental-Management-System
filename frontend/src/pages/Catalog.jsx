@@ -5,6 +5,8 @@ import { FiSearch, FiFilter, FiX, FiArrowRight } from 'react-icons/fi';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import Loader from '../components/Loader';
+import { useAuth } from '../context/AuthContext'; // 🆕
+import AuthRequiredModal from '../components/AuthRequiredModal'; // 🆕
 
 // Image imports
 import maxtoneDrumKit from '../assets/Gear_Maxtone_Drum_Kit.jpg';
@@ -86,13 +88,24 @@ function Catalog() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
+  // 🆕 Auth check — guest Book Now eka gate karanna
+  const auth = useAuth();
+  const { user } = auth || {};
+
   const categoryParam = searchParams.get('category') || 'All';
+  const searchParam = searchParams.get('search') || ''; // 🆕 URL eken search term eka
 
   const [equipment, setEquipment] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState(categoryParam);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(searchParam); // 🆕 initial value URL eken
+  const [authPromptOpen, setAuthPromptOpen] = useState(false); // 🆕 Sign In popup state
+
+  // 🆕 URL search param eka change unama (navbar search navigate ekak wagayak) state ekata sync
+  useEffect(() => {
+    setSearchTerm(searchParam);
+  }, [searchParam]);
 
   useEffect(() => {
     setSelectedCategory(categoryParam);
@@ -129,19 +142,41 @@ function Catalog() {
 
   const categories = ['All', 'Guitars & Basses', 'Keyboards & Synth', 'Drums & Percussion', 'PA & Lighting'];
 
+  // 🆕 URL params helper — category + search dekama preserve karala set karanawa
+  const updateParams = (cat, term, replace = false) => {
+    const params = {};
+    if (cat && cat !== 'All') params.category = cat;
+    if (term && term.trim()) params.search = term.trim();
+    setSearchParams(params, { replace });
+  };
+
   const handleCategoryChange = (cat) => {
     setSelectedCategory(cat);
-    if (cat === 'All') {
-      setSearchParams({});
-    } else {
-      setSearchParams({ category: cat });
+    updateParams(cat, searchTerm); // 🔄 search term eka preserve karanawa (kalin wipe wenne na)
+  };
+
+  // 🆕 Catalog page search input eken type karaddi URL param eka live update (replace — history spam na)
+  const handleSearchChange = (value) => {
+    setSearchTerm(value);
+    updateParams(selectedCategory, value, true);
+  };
+
+  // 🆕 Book Now gate — guest nan Sign In popup, logged-in nan ItemDetails ekata
+  const handleBookNow = (item) => {
+    if (!user) {
+      setAuthPromptOpen(true);
+      return;
     }
+    navigate(`/equipment/${item._id}`);
   };
 
   const filteredEquipment = equipment.filter((item) => {
     const matchCategory = selectedCategory === 'All' || item.category === selectedCategory;
-    const searchLower = searchTerm.toLowerCase();
-    const matchSearch = item.name && item.name.toLowerCase().includes(searchLower);
+    const searchLower = searchTerm.toLowerCase().trim();
+    const matchSearch =
+      !searchLower ||
+      (item.name && item.name.toLowerCase().includes(searchLower)) ||
+      (item.category && item.category.toLowerCase().includes(searchLower)); // 🔍 category eka match karanath
     return matchCategory && matchSearch;
   });
 
@@ -196,12 +231,12 @@ function Catalog() {
               type="text"
               placeholder="Search equipment..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => handleSearchChange(e.target.value)} /* 🔄 URL sync */
               className="w-full bg-[#131313] border border-[#2a2a2a] rounded-lg pl-12 pr-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#43B062] transition-colors duration-300"
             />
             {searchTerm && (
               <button
-                onClick={() => setSearchTerm('')}
+                onClick={() => handleSearchChange('')} /* 🔄 param eka clear karanath */
                 className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-500 hover:text-white cursor-pointer"
               >
                 <FiX size={16} />
@@ -221,7 +256,7 @@ function Catalog() {
             <h3 className="text-2xl text-white mb-2">No equipment found</h3>
             <p className="text-gray-400">Try adjusting your search or filters.</p>
             <div className="mt-6 flex justify-center">
-              <ActionButton onClick={() => { setSearchTerm(''); handleCategoryChange('All'); }}>
+              <ActionButton onClick={() => { handleSearchChange(''); handleCategoryChange('All'); }}>
                 Clear All Filters
               </ActionButton>
             </div>
@@ -261,7 +296,7 @@ function Catalog() {
                     <ActionButton
                       full
                       disabled={item.status !== 'Available'}
-                      onClick={() => navigate(`/equipment/${item._id}`)}
+                      onClick={() => handleBookNow(item)} /* 🔄 guest gate */
                       className="rounded-lg"
                     >
                       {item.status === 'Available' ? (
@@ -281,6 +316,13 @@ function Catalog() {
       </div>
 
       <Footer />
+
+      {/* 🆕 Guest Book Now → Sign In / Sign Up popup */}
+      <AuthRequiredModal
+        open={authPromptOpen}
+        onClose={() => setAuthPromptOpen(false)}
+        feature="Book Now"
+      />
     </div>
   );
 }

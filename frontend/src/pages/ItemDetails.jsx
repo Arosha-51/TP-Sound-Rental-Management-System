@@ -5,6 +5,7 @@ import axios from 'axios';
 import {
   FiCalendar,
   FiCheck,
+  FiCheckCircle,
   FiShield,
   FiChevronRight,
   FiChevronLeft,
@@ -17,7 +18,9 @@ import {
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import Loader from '../components/Loader';
-import toast from 'react-hot-toast';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import AuthRequiredModal from '../components/AuthRequiredModal';
 
 // Image imports (Fallbacks)
 import maxtoneDrumKit from '../assets/Gear_Maxtone_Drum_Kit.jpg';
@@ -41,7 +44,8 @@ const imageMap = {
 };
 
 const API_URL = 'http://localhost:5000/api';
-const DEFAULT_IMAGE = 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?q=80&w=1000&auto=format&fit=crop';
+const DEFAULT_IMAGE =
+  'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?q=80&w=1000&auto=format&fit=crop';
 
 const getMainImage = (eq) => eq.imageUrl || imageMap[eq.name] || DEFAULT_IMAGE;
 
@@ -52,13 +56,26 @@ const getTodayString = () => {
 };
 
 /* =====================================================================
-   GLOBAL KEYFRAMES (scroll reveal animations)
+   DATE HELPERS — same-day booking එකටත් support
+   ===================================================================== */
+const toDateOnly = (str) => {
+  // "2026-12-03" -> safe date-only comparison
+  const [y, m, d] = str.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+
+const rangesOverlap = (aStart, aEnd, bStart, bEnd) => {
+  // inclusive same-day overlap: startA <= endB && endA >= startB
+  return toDateOnly(aStart) <= toDateOnly(bEnd) && toDateOnly(aEnd) >= toDateOnly(bStart);
+};
+
+/* =====================================================================
+   GLOBAL KEYFRAMES
    ===================================================================== */
 if (typeof document !== 'undefined' && !document.getElementById('tp-itemdetails-anim-styles')) {
   const style = document.createElement('style');
   style.id = 'tp-itemdetails-anim-styles';
   style.innerHTML = `
-    /* Reveal: පහලින් උඩට fade-up */
     .reveal {
       opacity: 0;
       transform: translateY(38px);
@@ -70,34 +87,38 @@ if (typeof document !== 'undefined' && !document.getElementById('tp-itemdetails-
       opacity: 1;
       transform: translateY(0);
     }
-    /* Delay helpers */
     .delay-100 { transition-delay: 0.1s; }
     .delay-200 { transition-delay: 0.2s; }
     .delay-300 { transition-delay: 0.3s; }
 
     @keyframes ripple {
       from { transform: scale(0); opacity: 0.6; }
-      to   { transform: scale(1); opacity: 0; }
+      to { transform: scale(1); opacity: 0; }
     }
-    /* Page load hero pop — breadcrumbs + title එකට */
     @keyframes heroFadeDown {
-      0%   { opacity: 0; transform: translateY(-26px); }
+      0% { opacity: 0; transform: translateY(-26px); }
       100% { opacity: 1; transform: translateY(0); }
     }
     @keyframes heroFadeUp {
-      0%   { opacity: 0; transform: translateY(30px); }
+      0% { opacity: 0; transform: translateY(30px); }
       100% { opacity: 1; transform: translateY(0); }
     }
     .hero-down { animation: heroFadeDown 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
-    .hero-up   { animation: heroFadeUp 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .hero-up { animation: heroFadeUp 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
     .hero-up-1 { animation: heroFadeUp 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.15s both; }
     .hero-up-2 { animation: heroFadeUp 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.3s both; }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.5; transform: scale(0.85); }
+    }
+    .pulse-dot { animation: pulseDot 1.4s ease-in-out infinite; }
   `;
   document.head.appendChild(style);
 }
 
 /* =====================================================================
-   LOCAL ACTION BUTTON (NeonButton replacement — self-contained)
+   LOCAL ACTION BUTTON
    ===================================================================== */
 function ActionButton({ children, onClick, type = 'button', disabled = false, full = false, className = '', ...props }) {
   const [ripples, setRipples] = useState([]);
@@ -130,11 +151,9 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
 
   return (
     <button type={type} disabled={disabled} onClick={handleClick} className={`${base} ${full ? 'w-full' : ''} ${className}`} {...props}>
-      {/* Hover shine sweep */}
       <span className="absolute inset-0 pointer-events-none">
         <span className="absolute top-0 left-0 h-full w-1/2 -translate-x-[150%] bg-gradient-to-r from-transparent via-white/25 to-transparent skew-x-[-20deg] transition-transform duration-700 ease-out group-hover/btn:translate-x-[350%]"></span>
       </span>
-      {/* Click ripples */}
       {ripples.map((r) => (
         <span
           key={r.id}
@@ -142,13 +161,13 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
           style={{ width: r.size, height: r.size, left: r.x, top: r.y }}
         ></span>
       ))}
-      <span className="relative z-10 inline-flex items-center justify-center gap-2">{children}</span>
+      <span className="relative z-10 inline-flex items-center gap-2">{children}</span>
     </button>
   );
 }
 
 /* =====================================================================
-   SCROLL REVEAL WRAPPER — scroll කරද්දී උඩට fade-up වෙනවා
+   SCROLL REVEAL WRAPPER
    ===================================================================== */
 function Reveal({ children, delay = '', className = '' }) {
   const ref = useRef(null);
@@ -167,7 +186,7 @@ function Reveal({ children, delay = '', className = '' }) {
         entries.forEach((entry) => {
           if (entry.isIntersecting) {
             entry.target.classList.add('active');
-            observer.unobserve(entry.target); // එක පාරක් විතරයි — animate වෙලා ඉවරයි
+            observer.unobserve(entry.target);
           }
         });
       },
@@ -209,13 +228,6 @@ function buildGallery(item, mainSrc) {
   return slides;
 }
 
-/* =====================================================================
-   ✅ FIXED SlideImage
-   කලින් hover zoom වැඩ නොකිරීමට හේතුව: img එකට inline transform
-   (close-up scale) තිබීමයි. දැන්:
-   - hover zoom එකට hoverScale prop එකක් — transform එක එකම තැන combine කරනවා
-   - ඒ නිසා close-up scale + hover zoom දෙකම conflict නැතුව වැඩ කරනවා
-   ===================================================================== */
 function SlideImage({ slide, alt, className = '', hoverScale = 1, transition = false }) {
   const effectiveScale = slide.scale * hoverScale;
   return (
@@ -403,7 +415,7 @@ function ImageLightbox({ slides, index, onChange, onClose, name }) {
 }
 
 /* =====================================================================
-   PRODUCT GALLERY — hover zoom FIXED ✅
+   PRODUCT GALLERY
    ===================================================================== */
 function ImageGallery({ slides, name, status, setIsLightboxOpen }) {
   const [index, setIndex] = useState(0);
@@ -434,9 +446,6 @@ function ImageGallery({ slides, name, status, setIsLightboxOpen }) {
         onKeyDown={(e) => e.key === 'Enter' && handleOpen()}
         className="bg-[#131313] border border-white/5 rounded-3xl overflow-hidden relative w-full aspect-square sm:aspect-[4/3] group shadow-2xl shadow-black/50 cursor-zoom-in focus:outline-none focus-visible:ring-2 focus-visible:ring-[#43B062]"
       >
-        {/* ✅ FIX: hover zoom එක දැන් transform wrapper එකේ නෙමෙයි,
-            SlideImage එකේ hoverScale prop එකෙන් apply වෙනවා.
-            slide.scale එකත් එක්ක combine වෙන නිසා conflict නෑ. */}
         <SlideImage
           slide={slides[index]}
           alt={name}
@@ -462,7 +471,6 @@ function ImageGallery({ slides, name, status, setIsLightboxOpen }) {
         </button>
       </div>
 
-      {/* Thumbnails */}
       <div className="flex gap-4 overflow-x-auto hide-scrollbar pb-1">
         {slides.map((slide, i) => (
           <button
@@ -490,11 +498,37 @@ function ImageGallery({ slides, name, status, setIsLightboxOpen }) {
 }
 
 /* =====================================================================
+   AVAILABILITY LOGIC
+   ===================================================================== */
+
+// Bookings that actually block new dates
+const BLOCKING_STATUSES = ['Pending', 'Approved', 'Active', 'Checked Out'];
+
+// Client-side overlap check — fallback when the dedicated endpoint fails
+const checkAvailabilityLocally = (allBookings, equipmentId, startDate, endDate) => {
+  const conflicts = (allBookings || []).filter(
+    (b) =>
+      b &&
+      (b.equipmentId?._id || b.equipmentId) === equipmentId &&
+      BLOCKING_STATUSES.includes(b.status) &&
+      b.startDate &&
+      b.endDate &&
+      rangesOverlap(startDate, endDate, b.startDate.split('T')[0], b.endDate.split('T')[0])
+  );
+  return conflicts.length === 0;
+};
+
+/* =====================================================================
    ITEM DETAILS PAGE
    ===================================================================== */
 function ItemDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
+
+  const { error: toastError } = useToast() || {};
+
+  const auth = useAuth();
+  const { user } = auth || {};
 
   const [item, setItem] = useState(null);
   const [similarItems, setSimilarItems] = useState([]);
@@ -510,7 +544,11 @@ function ItemDetails() {
   const [isChecking, setIsChecking] = useState(false);
   const [checkError, setCheckError] = useState('');
 
+  // stale-response guard
+  const availabilityRequestId = useRef(0);
+
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+  const [authPromptOpen, setAuthPromptOpen] = useState(false);
 
   useEffect(() => {
     const fetchItemDetails = async () => {
@@ -541,54 +579,124 @@ function ItemDetails() {
     window.scrollTo(0, 0);
   }, [id]);
 
-  // Date Validation
+  /* =================================================================
+     Date Validation
+     ✅ Same-day booking (Start === End) = valid 1-day rental.
+        Error වෙන්නේ endDate < startDate විතරයි.
+     ================================================================= */
   useEffect(() => {
     const errors = {};
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    if (startDate && new Date(startDate) < today) {
+    if (startDate && toDateOnly(startDate) < today) {
       errors.startDate = 'Start date cannot be a past date.';
     }
-    if (startDate && endDate && new Date(endDate) < new Date(startDate)) {
+    if (startDate && endDate && toDateOnly(endDate) < toDateOnly(startDate)) {
       errors.endDate = 'End date cannot be before Start date.';
     }
     setDateErrors(errors);
   }, [startDate, endDate]);
 
-  // API Call to Check Availability
+  /* =================================================================
+     Availability Check — debounce + stale-response guard + FALLBACK
+
+     🔑 RULES:
+       1. Available nam UI eka CLEAN — kisi message ekak nathi.
+       2. Message pennanne unavailable / genuine error welawata WITHARAI.
+       3. Dedicated endpoint eka fail unoth (400/500/network/404),
+          GET /api/bookings eken client-side overlap check eka run wenawa
+          — SAME-DAY booking walatawath hariyata wada karanawa.
+       4. Fallback ekath fail unoth WITHARAI soft warning eka pennanawa
+          (booking eka block karanne na — backend eka confirm time eke
+          re-check karanawa).
+     ================================================================= */
   useEffect(() => {
-    const checkAvailability = async () => {
-      if (startDate && endDate && !dateErrors.startDate && !dateErrors.endDate && item) {
-        setIsChecking(true);
-        setCheckError('');
+    const hasValidDates =
+      startDate &&
+      endDate &&
+      !dateErrors.startDate &&
+      !dateErrors.endDate &&
+      item;
+
+    if (!hasValidDates) {
+      availabilityRequestId.current += 1;
+      setIsChecking(false);
+      setIsAvailable(true);
+      setCheckError('');
+      return;
+    }
+
+    const requestId = ++availabilityRequestId.current;
+
+    const timer = setTimeout(async () => {
+      setIsChecking(true);
+      setCheckError('');
+
+      try {
+        // ---- Attempt 1: dedicated availability endpoint ----
+        const response = await axios.post(`${API_URL}/bookings/check-availability`, {
+          equipmentId: item._id,
+          startDate,
+          endDate,
+        });
+
+        if (requestId !== availabilityRequestId.current) return;
+
+        const serverSaysUnavailable = response.data && response.data.available === false;
+
+        if (serverSaysUnavailable) {
+          setIsAvailable(false);
+          setCheckError(
+            response.data.message ||
+              'This equipment is already booked for the selected dates.'
+          );
+        } else {
+          // ✅ Available — clean UI, button enable witharai
+          setIsAvailable(true);
+          setCheckError('');
+        }
+        setIsChecking(false);
+      } catch (endpointErr) {
+        if (requestId !== availabilityRequestId.current) return;
+
+        console.warn(
+          'check-availability endpoint failed, falling back to bookings list',
+          endpointErr?.response?.status || endpointErr
+        );
+
+        // ---- Attempt 2: client-side fallback via GET /api/bookings ----
         try {
-          const response = await axios.post(`${API_URL}/bookings/check-availability`, {
-            equipmentId: item._id,
+          const fallback = await axios.get(`${API_URL}/bookings`);
+          if (requestId !== availabilityRequestId.current) return;
+
+          const available = checkAvailabilityLocally(
+            fallback.data,
+            item._id,
             startDate,
             endDate
-          });
+          );
 
-          if (!response.data.available) {
-            setIsAvailable(false);
-            setCheckError(response.data.message || 'This equipment is already booked for the selected dates.');
-          } else {
+          if (available) {
             setIsAvailable(true);
+            setCheckError('');
+          } else {
+            setIsAvailable(false);
+            setCheckError('This equipment is already booked for the selected dates.');
           }
-        } catch (error) {
-          console.error("Availability check failed", error);
-          setIsAvailable(true); // පස්සේ backend එකේදී ආයේ check වෙනවා
-        } finally {
+          setIsChecking(false);
+        } catch (fallbackErr) {
+          if (requestId !== availabilityRequestId.current) return;
+
+          console.error('Availability fallback also failed', fallbackErr);
+          // Soft warning WITHARAI — block karanne na
+          setIsAvailable(true);
+          setCheckError(
+            'Could not verify availability right now — it will be re-checked when you confirm.'
+          );
           setIsChecking(false);
         }
-      } else {
-        setIsAvailable(true);
-        setCheckError('');
       }
-    };
-
-    const timer = setTimeout(() => {
-      checkAvailability();
     }, 500);
 
     return () => clearTimeout(timer);
@@ -596,19 +704,30 @@ function ItemDetails() {
 
   const slides = useMemo(() => (item ? buildGallery(item, getMainImage(item)) : []), [item]);
 
-  const canBook = item?.status === 'Available' && Object.keys(dateErrors).length === 0 && startDate && endDate && isAvailable && !isChecking;
+  const canBook =
+    item?.status === 'Available' &&
+    Object.keys(dateErrors).length === 0 &&
+    startDate &&
+    endDate &&
+    isAvailable &&
+    !isChecking;
 
   const handleBooking = () => {
+    if (!user) {
+      setAuthPromptOpen(true);
+      return;
+    }
+
     if (Object.keys(dateErrors).length > 0) {
-      toast.error('Please fix the date errors before proceeding.');
+      toastError?.('Date Error', 'Please fix the date errors before proceeding.');
       return;
     }
     if (!startDate || !endDate) {
-      toast.error('Please select both Start and End dates.');
+      toastError?.('Missing Dates', 'Please select both Start and End dates.');
       return;
     }
     if (!isAvailable) {
-      toast.error('This equipment is already booked for these dates.');
+      toastError?.('Already Booked', 'This equipment is already booked for these dates.');
       return;
     }
 
@@ -651,7 +770,7 @@ function ItemDetails() {
 
       <div className="pt-32 pb-24 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex-grow relative z-10">
 
-        {/* ========== Breadcrumbs (page-load fade-down) ========== */}
+        {/* ========== Breadcrumbs ========== */}
         <div className="hero-down flex flex-wrap items-center gap-2 text-xs text-gray-500 mb-8 font-medium tracking-wide uppercase">
           <Link to="/" className="hover:text-white transition-colors">Home</Link>
           <span>/</span>
@@ -666,7 +785,7 @@ function ItemDetails() {
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
 
-          {/* ========== Gallery (page-load fade-up + scroll reveal wrapper) ========== */}
+          {/* ========== Gallery ========== */}
           <div className="lg:col-span-6 hero-up">
             <ImageGallery key={item._id} slides={slides} name={item.name} status={item.status} setIsLightboxOpen={setIsLightboxOpen} />
           </div>
@@ -674,7 +793,7 @@ function ItemDetails() {
           {/* ========== Details Column ========== */}
           <div className="lg:col-span-6 flex flex-col pt-2">
 
-            {/* Title block (page-load fade-up, slight delay) */}
+            {/* Title block */}
             <div className="hero-up-1 mb-4">
               <span className="inline-block text-[#43B062] text-[10px] font-bold bg-[#43B062]/10 px-3 py-1.5 rounded-lg border border-[#43B062]/30 uppercase tracking-widest mb-3 shadow-[0_0_10px_rgba(67,176,98,0.1)]">
                 {item.category}
@@ -697,7 +816,7 @@ function ItemDetails() {
               {item.description || 'High-quality rental equipment. Fully tested, tuned, and ready for your next gig or studio session. Experience premium sound with our top-tier gear.'}
             </p>
 
-            {/* ========== Booking Card (scroll reveal) ========== */}
+            {/* ========== Booking Card ========== */}
             <Reveal>
               <div className="bg-[#131313]/80 backdrop-blur-xl border border-white/10 p-6 lg:p-8 rounded-3xl shadow-2xl relative overflow-hidden">
                 <div className="absolute -top-10 -right-10 w-32 h-32 bg-[#43B062] blur-[60px] opacity-20 pointer-events-none"></div>
@@ -743,8 +862,16 @@ function ItemDetails() {
                   </div>
                 </div>
 
-                {/* Availability Error Message */}
-                {checkError && (
+                {/* Checking indicator */}
+                {isChecking && (
+                  <div className="mb-6 bg-[#43B062]/5 border border-[#43B062]/20 p-3 rounded-lg flex items-center gap-2.5">
+                    <span className="w-2 h-2 rounded-full bg-[#43B062] pulse-dot shrink-0"></span>
+                    <p className="text-[#43B062] text-xs font-medium">Checking availability for these dates...</p>
+                  </div>
+                )}
+
+                {/* ❌ Error — unavailable / genuine failure welawata WITHARAI */}
+                {!isChecking && checkError && (
                   <div className="mb-6 bg-red-500/10 border border-red-500/30 p-3 rounded-lg flex items-start gap-2">
                     <FiAlertCircle className="text-red-400 shrink-0 mt-0.5" size={16} />
                     <p className="text-red-400 text-xs font-medium leading-relaxed">{checkError}</p>
@@ -757,7 +884,15 @@ function ItemDetails() {
                   full
                   className="py-4 text-base rounded-xl"
                 >
-                  {item.status !== 'Available' ? 'Unavailable' : isChecking ? 'Checking Availability...' : !isAvailable ? 'Already Booked' : 'Book Now'}
+                  {item.status !== 'Available'
+                    ? 'Unavailable'
+                    : isChecking
+                      ? 'Checking Availability...'
+                      : !startDate || !endDate
+                        ? 'Select Dates First'
+                        : !isAvailable
+                          ? 'Already Booked'
+                          : 'Book Now'}
                   {canBook && <FiArrowRight className="group-hover/btn:translate-x-1 transition-transform" />}
                 </ActionButton>
 
@@ -770,7 +905,7 @@ function ItemDetails() {
               </div>
             </Reveal>
 
-            {/* ========== Features (scroll reveal) ========== */}
+            {/* ========== Features ========== */}
             <Reveal delay="delay-100" className="pt-10">
               <h3 className="text-white font-bold mb-5 text-lg">What's Included & Features</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm text-gray-300">
@@ -787,7 +922,7 @@ function ItemDetails() {
           </div>
         </div>
 
-        {/* ========== Similar Items (scroll reveal) ========== */}
+        {/* ========== Similar Items ========== */}
         {similarItems.length > 0 && (
           <Reveal>
             <div className="mt-24 pt-12 border-t border-white/10">
@@ -829,6 +964,13 @@ function ItemDetails() {
       </div>
 
       <Footer />
+
+      {/* Guest Book Now → Sign In / Sign Up popup */}
+      <AuthRequiredModal
+        open={authPromptOpen}
+        onClose={() => setAuthPromptOpen(false)}
+        feature="Book Now"
+      />
     </div>
   );
 }

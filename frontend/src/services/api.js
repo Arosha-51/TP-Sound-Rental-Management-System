@@ -10,6 +10,16 @@ const api = axios.create({
   timeout: 10000,
 });
 
+// ============================================================
+// 🔐 Auth APIs (Register → OTP Verify → Login flow)
+// ============================================================
+export const authAPI = {
+  register: (data) => api.post('/auth/register', data),          // 201 → OTP email ekata yawana
+  verifyOtp: (email, otp) => api.post('/auth/verify-otp', { email, otp }), // 200 → { token, user }
+  resendOtp: (email) => api.post('/auth/resend-otp', { email }), // Backend eke thiyenam
+  login: (email, password) => api.post('/auth/login', { email, password }),
+};
+
 // Equipment APIs
 export const equipmentAPI = {
   getAll: () => api.get('/equipment'),
