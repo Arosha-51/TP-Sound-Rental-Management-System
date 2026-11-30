@@ -1,7 +1,11 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 
-// @desc    Protect routes — verify JWT from Authorization header
+// ============================================
+// @desc Protect routes — verify JWT from Authorization header
+// Header format: "Authorization: Bearer <token>"
+// @access Private routes වලට කලින් use කරන්න
+// ============================================
 const protect = async (req, res, next) => {
   try {
     let token = req.headers.authorization;
@@ -17,6 +21,7 @@ const protect = async (req, res, next) => {
 
     // Token එක verify කරලා user ගෙන්නනවා
     const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret123');
+
     const user = await User.findById(decoded.id).select('-password');
 
     if (!user) {
@@ -29,8 +34,20 @@ const protect = async (req, res, next) => {
     if (err.name === 'TokenExpiredError') {
       return res.status(401).json({ message: 'Session expired, please log in again' });
     }
+    // JsonWebTokenError (invalid signature / malformed) → generic message
     res.status(401).json({ message: 'Not authorized, invalid token' });
   }
 };
 
-module.exports = { protect };
+// ============================================
+// 🆕 @desc Proprietor/Admin-only routes වලට protect එකට පස්සේ use කරන්න
+// @access උදා: router.delete('/:id', protect, adminOnly, deleteEquipment)
+// ============================================
+const adminOnly = (req, res, next) => {
+  if (req.user && req.user.role === 'proprietor') {
+    return next();
+  }
+  res.status(403).json({ message: 'Access denied. Proprietor account required.' });
+};
+
+module.exports = { protect, adminOnly };

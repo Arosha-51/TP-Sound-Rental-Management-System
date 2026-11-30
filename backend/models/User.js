@@ -33,13 +33,18 @@ const userSchema = new mongoose.Schema({
     type: String,
     required: function() { return this.role === 'customer'; }
   },
-  // ⭐ NEW — Profile page fields
+  // ⭐ NEW — Email OTP verification status
+  isVerified: {
+    type: Boolean,
+    default: false
+  },
+  // Profile page fields
   address: {
     type: String,
     default: ''
   },
   profileImage: {
-    type: String,       // base64 data URL string
+    type: String, // base64 data URL string
     default: null
   }
 }, {
