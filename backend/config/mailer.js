@@ -17,6 +17,38 @@ const transporter = nodemailer.createTransport({
   socketTimeout: 3000,
 });
 
+const dispatchEmail = async ({ to, senderName, subject, html }) => {
+  if (process.env.BREVO_API_KEY) {
+    const response = await fetch('https://brevo.com', {
+      method: 'POST',
+      headers: {
+        'accept': 'application/json',
+        'api-key': process.env.BREVO_API_KEY,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        sender: { name: senderName, email: process.env.EMAIL_USER },
+        to: [{ email: to }],
+        subject,
+        htmlContent: html,
+      }),
+    });
+
+    if (!response.ok) {
+      const errText = await response.text();
+      throw new Error(`Brevo API error (${response.status}): ${errText}`);
+    }
+    return;
+  }
+
+  await transporter.sendMail({
+    from: `"${senderName}" <${process.env.EMAIL_USER}>`,
+    to,
+    subject,
+    html,
+  });
+};
+
 
 /* ===== LOGO STRATEGY (PUBLIC URL FROM .env → EMAIL_LOGO_URL) ===== */
 const getLogoHtml = () => {
@@ -443,9 +475,9 @@ const buildProprietorEmail = (copy, hasLogo) => {
 const sendProprietorAlert = async (purpose, data = {}) => {
   try {
     const copy = getProprietorCopy(purpose, data);
-    await transporter.sendMail({
-      from: `"T.P. Sound & Musical Gear Rentals — Admin Alerts" <${process.env.EMAIL_USER}>`,
+    await dispatchEmail({
       to: getProprietorEmail(),
+      senderName: 'T.P. Sound & Musical Gear Rentals — Admin Alerts',
       subject: copy.subject,
       html: buildProprietorEmail(copy, !!process.env.EMAIL_LOGO_URL),
     });
@@ -457,9 +489,9 @@ const sendProprietorAlert = async (purpose, data = {}) => {
 const sendOtpEmail = async (email, otp, fullName, purpose = 'register') => {
   try {
     const copy = getPurposeCopy(purpose);
-    await transporter.sendMail({
-      from: `"T.P. Sound & Musical Gear Rentals" <${process.env.EMAIL_USER}>`,
+    await dispatchEmail({
       to: email,
+      senderName: 'T.P. Sound & Musical Gear Rentals',
       subject: copy.subject,
       html: buildOtpEmail(fullName, otp, purpose, !!process.env.EMAIL_LOGO_URL),
     });
@@ -478,9 +510,9 @@ const sendBookingStatusEmail = async (
 ) => {
   try {
     const statusCopy = getBookingStatusCopy(status, bookingId, equipmentName, extra);
-    await transporter.sendMail({
-      from: `"T.P. Sound & Musical Gear Rentals" <${process.env.EMAIL_USER}>`,
+    await dispatchEmail({
       to: email,
+      senderName: 'T.P. Sound & Musical Gear Rentals',
       subject: statusCopy.subject,
       html: buildBookingStatusEmail(fullName, statusCopy, !!process.env.EMAIL_LOGO_URL),
     });
