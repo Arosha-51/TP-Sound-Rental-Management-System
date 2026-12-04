@@ -8,16 +8,11 @@ const path = require('path');
 // uploads/ folder with a timestamp-prefixed filename so every upload
 // stays unique and collisions between original filenames are avoided.
 
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, 'uploads/');
-  },
-  filename: (req, file, cb) => {
-    cb(null, `${Date.now()}-${file.originalname}`);
-  }
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
 });
 
-const upload = multer({ storage: storage });
 
 const {
   getEquipment,

@@ -31,14 +31,16 @@ const getEquipmentById = async (req, res) => {
 // @route   POST /api/equipment
 // Accepts either an uploaded file (served from /uploads) or an imageUrl
 // provided directly in the request body.
+const fileToDataUrl = (file) =>
+  `data:${file.mimetype};base64,${file.buffer.toString('base64')}`;
+
 const createEquipment = async (req, res) => {
   try {
     const { name, category, dailyRate, securityDeposit, description } = req.body;
 
     const imageUrl = req.file
-      ? `https://railway.app{req.file.filename}`
+      ? fileToDataUrl(req.file)
       : req.body.imageUrl;
-
 
     const equipment = await Equipment.create({
       name, category, dailyRate, securityDeposit, imageUrl, description,
@@ -50,17 +52,14 @@ const createEquipment = async (req, res) => {
   }
 };
 
-// ===== UPDATE EQUIPMENT =====
-// @route   PUT /api/equipment/:id
-// A newly uploaded file overrides the existing image; otherwise the
-// submitted body fields (e.g. rate, status, description) are applied.
 const updateEquipment = async (req, res) => {
   try {
     const updateData = { ...req.body };
 
     if (req.file) {
-      updateData.imageUrl = `https://railway.app{req.file.filename}`;
+      updateData.imageUrl = fileToDataUrl(req.file);
     }
+
 
     const equipment = await Equipment.findByIdAndUpdate(
       req.params.id,
