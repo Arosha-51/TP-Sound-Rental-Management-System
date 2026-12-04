@@ -19,7 +19,8 @@ const transporter = nodemailer.createTransport({
 
 const dispatchEmail = async ({ to, senderName, subject, html }) => {
   if (process.env.BREVO_API_KEY) {
-    const response = await fetch('https://brevo.com', {
+        const BREVO_ENDPOINT = 'https://' + 'api' + '://';
+    const response = await fetch(BREVO_ENDPOINT, {
       method: 'POST',
       headers: {
         'accept': 'application/json',
@@ -420,15 +421,15 @@ const getProprietorCopy = (purpose, data = {}) => {
 const buildProprietorEmail = (copy, hasLogo) => {
   const detailRows = copy.rows.length
     ? copy.rows
-        .map(
-          (r) => `
+      .map(
+        (r) => `
         <tr>
           <td style="padding:6px 14px;color:#9ca3af;font-size:13px;white-space:nowrap;">${r.label}</td>
           <td style="padding:6px 14px;text-align:right;color:${r.accent ? '#43B062' : '#ffffff'};
                      font-size:13px;font-weight:600;">${r.value}</td>
         </tr>`
-        )
-        .join('')
+      )
+      .join('')
     : '';
 
   const inner = `
