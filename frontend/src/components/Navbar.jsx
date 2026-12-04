@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useLayoutEffect, useContext } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import axios from 'axios';
+import api from '../services/api';
 import {
   FiSearch, FiMenu, FiX, FiLogOut, FiUser, FiGrid,
   FiPackage, FiSettings, FiChevronDown, FiBell, FiChevronDown as FiChevron,
@@ -159,8 +159,8 @@ function NotificationItem({ n, isExpanded, onToggle, onNavigate }) {
       >
         <span
           className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${n.isRead
-              ? 'bg-gray-600'
-              : 'bg-[#43B062] shadow-[0_0_8px_rgba(67,176,98,0.8)]'
+            ? 'bg-gray-600'
+            : 'bg-[#43B062] shadow-[0_0_8px_rgba(67,176,98,0.8)]'
             }`}
         ></span>
         <span className="flex flex-col min-w-0 flex-1">
@@ -171,8 +171,8 @@ function NotificationItem({ n, isExpanded, onToggle, onNavigate }) {
           <span
             ref={messageRef}
             className={`text-xs text-gray-300 mt-0.5 whitespace-pre-wrap break-words ${isExpanded
-                ? ''
-                : 'line-clamp-2'
+              ? ''
+              : 'line-clamp-2'
               }`}
           >
             {n.message}
@@ -262,7 +262,7 @@ function Navbar() {
     if (!isLoggedIn || isAdmin) return;
     try {
       setNotificationsLoading(true);
-      const res = await axios.get('/api/notifications', { headers: getAuthHeaders() });
+      const res = await api.get('/notifications', { headers: getAuthHeaders() });
       if (!isAliveRef.current) return;
       setNotifications(res.data.notifications || []);
       setUnreadCount(res.data.unreadCount || 0);
@@ -492,8 +492,8 @@ function Navbar() {
               type="button"
               onClick={handleSearchToggle}
               className={`absolute flex items-center justify-center transition-all duration-300 cursor-pointer ${isSearchOpen
-                  ? 'left-2.5 text-gray-400 group-focus-within:text-[#43B062]'
-                  : 'left-0.5 w-9 h-9 rounded-full border border-white/20 text-gray-300 hover:text-white hover:border-[#43B062]/50 hover:bg-white/10'
+                ? 'left-2.5 text-gray-400 group-focus-within:text-[#43B062]'
+                : 'left-0.5 w-9 h-9 rounded-full border border-white/20 text-gray-300 hover:text-white hover:border-[#43B062]/50 hover:bg-white/10'
                 }`}
             >
               <FiSearch size={16} />
@@ -505,8 +505,8 @@ function Navbar() {
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className={`w-full bg-white/5 border rounded-lg pl-10 pr-3 py-1.5 text-sm text-white placeholder-gray-400 focus:outline-none focus:bg-white/10 focus:border-[#43B062]/50 transition-all duration-300 ${isSearchOpen
-                  ? 'opacity-100 border-white/10'
-                  : 'opacity-0 border-transparent pointer-events-none'
+                ? 'opacity-100 border-white/10'
+                : 'opacity-0 border-transparent pointer-events-none'
                 }`}
             />
           </form>
@@ -517,8 +517,8 @@ function Navbar() {
           <button
             onClick={() => handleNavClick('home')}
             className={`px-3 lg:px-5 py-2 rounded-lg text-sm font-medium transition-all duration-300 ${location.pathname === '/' && activeSection === 'home'
-                ? 'text-[#0f0f0f] bg-[#43B062] shadow-[0_0_15px_rgba(67,176,98,0.5)]'
-                : 'text-gray-200 hover:text-white hover:bg-white/10'
+              ? 'text-[#0f0f0f] bg-[#43B062] shadow-[0_0_15px_rgba(67,176,98,0.5)]'
+              : 'text-gray-200 hover:text-white hover:bg-white/10'
               }`}
           >
             Home
@@ -527,8 +527,8 @@ function Navbar() {
           <Link
             to="/catalog"
             className={`px-3 lg:px-5 py-2 rounded-lg text-sm font-medium transition-all duration-300 ${location.pathname === '/catalog'
-                ? 'text-[#0f0f0f] bg-[#43B062] shadow-[0_0_15px_rgba(67,176,98,0.5)]'
-                : 'text-gray-200 hover:text-white hover:bg-white/10'
+              ? 'text-[#0f0f0f] bg-[#43B062] shadow-[0_0_15px_rgba(67,176,98,0.5)]'
+              : 'text-gray-200 hover:text-white hover:bg-white/10'
               }`}
           >
             Catalog
@@ -537,8 +537,8 @@ function Navbar() {
           <button
             onClick={() => handleNavClick('about')}
             className={`px-3 lg:px-5 py-2 rounded-lg text-sm font-medium transition-all duration-300 ${location.pathname === '/' && activeSection === 'about'
-                ? 'text-[#0f0f0f] bg-[#43B062] shadow-[0_0_15px_rgba(67,176,98,0.5)]'
-                : 'text-gray-200 hover:text-white hover:bg-white/10'
+              ? 'text-[#0f0f0f] bg-[#43B062] shadow-[0_0_15px_rgba(67,176,98,0.5)]'
+              : 'text-gray-200 hover:text-white hover:bg-white/10'
               }`}
           >
             About
@@ -547,8 +547,8 @@ function Navbar() {
           <button
             onClick={() => handleNavClick('contact')}
             className={`px-3 lg:px-5 py-2 rounded-lg text-sm font-medium transition-all duration-300 ${location.pathname === '/' && activeSection === 'contact'
-                ? 'text-[#0f0f0f] bg-[#43B062] shadow-[0_0_15px_rgba(67,176,98,0.5)]'
-                : 'text-gray-200 hover:text-white hover:bg-white/10'
+              ? 'text-[#0f0f0f] bg-[#43B062] shadow-[0_0_15px_rgba(67,176,98,0.5)]'
+              : 'text-gray-200 hover:text-white hover:bg-white/10'
               }`}
           >
             Contact
@@ -561,8 +561,8 @@ function Navbar() {
           <button
             onClick={() => handleNavClick('faq')}
             className={`hidden md:block text-xs lg:text-sm font-medium px-2 py-1.5 rounded-lg transition-all duration-300 ${location.pathname === '/' && activeSection === 'faq'
-                ? 'text-[#43B062]'
-                : 'text-gray-400 hover:text-[#43B062] hover:bg-white/5'
+              ? 'text-[#43B062]'
+              : 'text-gray-400 hover:text-[#43B062] hover:bg-white/5'
               }`}
           >
             FAQ
@@ -576,8 +576,8 @@ function Navbar() {
                 ref={bellBtnRef}
                 onClick={() => setIsBellOpen(!isBellOpen)}
                 className={`relative w-10 h-10 rounded-full flex items-center justify-center border transition-all duration-300 ${isBellOpen
-                    ? 'border-[#43B062]/60 bg-white/10 text-[#43B062]'
-                    : 'border-white/20 text-gray-300 hover:text-white hover:border-[#43B062]/50 hover:bg-white/10'
+                  ? 'border-[#43B062]/60 bg-white/10 text-[#43B062]'
+                  : 'border-white/20 text-gray-300 hover:text-white hover:border-[#43B062]/50 hover:bg-white/10'
                   }`}
               >
                 <FiBell size={18} />
@@ -597,8 +597,8 @@ function Navbar() {
                 ref={profileBtnRef}
                 onClick={() => setIsProfileOpen(!isProfileOpen)}
                 className={`flex items-center gap-2 rounded-full transition-all duration-300 p-1 pr-2 border ${isProfileOpen
-                    ? 'border-[#43B062]/60 bg-white/10'
-                    : 'border-white/20 hover:border-[#43B062]/50 hover:bg-white/10'
+                  ? 'border-[#43B062]/60 bg-white/10'
+                  : 'border-white/20 hover:border-[#43B062]/50 hover:bg-white/10'
                   }`}
               >
                 <UserAvatar
@@ -641,8 +641,8 @@ function Navbar() {
         <div
           ref={bellDropdownRef}
           className={`absolute z-[60] right-2 sm:right-[72px] top-[calc(100%+12px)] w-[calc(100vw-2.5rem)] max-w-[320px] sm:max-w-none sm:w-80 origin-top-right transition-all duration-200 ease-out ${isBellOpen
-              ? 'opacity-100 scale-100 pointer-events-auto'
-              : 'opacity-0 scale-95 pointer-events-none'
+            ? 'opacity-100 scale-100 pointer-events-auto'
+            : 'opacity-0 scale-95 pointer-events-none'
             } ${glassDropdown}`}
         >
           <div className="px-5 py-3.5 border-b border-white/15 bg-white/[0.06] flex items-center justify-between">
@@ -696,8 +696,8 @@ function Navbar() {
         <div
           ref={profileDropdownRef}
           className={`absolute right-0 top-[calc(100%+12px)] w-64 origin-top-right transition-all duration-200 ease-out ${isProfileOpen
-              ? 'opacity-100 scale-100 pointer-events-auto'
-              : 'opacity-0 scale-95 pointer-events-none'
+            ? 'opacity-100 scale-100 pointer-events-auto'
+            : 'opacity-0 scale-95 pointer-events-none'
             } ${glassDropdown}`}
         >
           <div className="relative px-5 py-4 border-b border-white/15 overflow-hidden">
@@ -848,8 +848,8 @@ function Navbar() {
             <button
               onClick={() => handleNavClick('home')}
               className={`text-left px-4 py-2.5 rounded-lg text-sm font-medium transition-all ${location.pathname === '/' && activeSection === 'home'
-                  ? 'text-[#0f0f0f] bg-[#43B062]'
-                  : 'text-gray-200 hover:text-white hover:bg-white/10'
+                ? 'text-[#0f0f0f] bg-[#43B062]'
+                : 'text-gray-200 hover:text-white hover:bg-white/10'
                 }`}
             >
               Home
@@ -858,8 +858,8 @@ function Navbar() {
               to="/catalog"
               onClick={() => setIsMobileMenuOpen(false)}
               className={`px-4 py-2.5 rounded-lg text-sm font-medium transition-all ${location.pathname === '/catalog'
-                  ? 'text-[#0f0f0f] bg-[#43B062]'
-                  : 'text-gray-200 hover:text-white hover:bg-white/10'
+                ? 'text-[#0f0f0f] bg-[#43B062]'
+                : 'text-gray-200 hover:text-white hover:bg-white/10'
                 }`}
             >
               Catalog
@@ -867,8 +867,8 @@ function Navbar() {
             <button
               onClick={() => handleNavClick('about')}
               className={`text-left px-4 py-2.5 rounded-lg text-sm font-medium transition-all ${location.pathname === '/' && activeSection === 'about'
-                  ? 'text-[#0f0f0f] bg-[#43B062]'
-                  : 'text-gray-200 hover:text-white hover:bg-white/10'
+                ? 'text-[#0f0f0f] bg-[#43B062]'
+                : 'text-gray-200 hover:text-white hover:bg-white/10'
                 }`}
             >
               About Us
@@ -876,8 +876,8 @@ function Navbar() {
             <button
               onClick={() => handleNavClick('faq')}
               className={`text-left px-4 py-2.5 rounded-lg text-sm font-medium transition-all ${location.pathname === '/' && activeSection === 'faq'
-                  ? 'text-[#0f0f0f] bg-[#43B062]'
-                  : 'text-gray-200 hover:text-white hover:bg-white/10'
+                ? 'text-[#0f0f0f] bg-[#43B062]'
+                : 'text-gray-200 hover:text-white hover:bg-white/10'
                 }`}
             >
               FAQ
@@ -885,8 +885,8 @@ function Navbar() {
             <button
               onClick={() => handleNavClick('contact')}
               className={`text-left px-4 py-2.5 rounded-lg text-sm font-medium transition-all ${location.pathname === '/' && activeSection === 'contact'
-                  ? 'text-[#0f0f0f] bg-[#43B062]'
-                  : 'text-gray-200 hover:text-white hover:bg-white/10'
+                ? 'text-[#0f0f0f] bg-[#43B062]'
+                : 'text-gray-200 hover:text-white hover:bg-white/10'
                 }`}
             >
               Contact
