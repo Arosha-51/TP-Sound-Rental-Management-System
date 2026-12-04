@@ -5,7 +5,8 @@ import { authAPI } from '../services/api';
 // ===== SHARED CONFIG =====
 // Exported so Profile.jsx / Navbar.jsx can reuse the same base URL
 // and token helpers instead of duplicating them.
-export const API_URL = 'http://localhost:5000/api';
+export const API_URL = `${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api`;
+
 
 // ===== TOKEN HELPERS =====
 // Reads the auth token with a priority order: the standard 'token'

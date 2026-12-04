@@ -35,9 +35,10 @@ const createEquipment = async (req, res) => {
   try {
     const { name, category, dailyRate, securityDeposit, description } = req.body;
 
-    const imageUrl = req.file 
-      ? `http://localhost:5000/uploads/${req.file.filename}` 
+    const imageUrl = req.file
+      ? `https://railway.app{req.file.filename}`
       : req.body.imageUrl;
+
 
     const equipment = await Equipment.create({
       name, category, dailyRate, securityDeposit, imageUrl, description,
@@ -56,9 +57,9 @@ const createEquipment = async (req, res) => {
 const updateEquipment = async (req, res) => {
   try {
     const updateData = { ...req.body };
-    
+
     if (req.file) {
-      updateData.imageUrl = `http://localhost:5000/uploads/${req.file.filename}`;
+      updateData.imageUrl = `https://railway.app{req.file.filename}`;
     }
 
     const equipment = await Equipment.findByIdAndUpdate(
@@ -96,9 +97,9 @@ const deleteEquipment = async (req, res) => {
 
 // ===== EXPORTS =====
 
-module.exports = { 
-  getEquipment, 
-  getEquipmentById, 
+module.exports = {
+  getEquipment,
+  getEquipmentById,
   createEquipment,
   updateEquipment,
   deleteEquipment

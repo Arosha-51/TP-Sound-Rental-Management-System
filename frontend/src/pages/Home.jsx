@@ -34,7 +34,7 @@ const imageMap = {
 };
 
 const DEFAULT_IMAGE = 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?q=80&w=1000&auto=format&fit=crop';
-const API_URL = 'http://localhost:5000/api';
+const API_URL = `${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api`;
 
 /* =====================================================================
    CONTACT FORM (FormSubmit AJAX — no backend required)

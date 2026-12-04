@@ -8,7 +8,7 @@ import {
 // Default import — matches the export style of CustomerSettings.jsx.
 import ToastContext from '../context/ToastContext';
 
-const BASE_URL = 'http://localhost:5000/api';
+const BASE_URL = `${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api`;
 
 /* =====================================================================
    LOCAL KEYFRAMES — Check-In page theme

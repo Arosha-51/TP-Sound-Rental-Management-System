@@ -33,7 +33,7 @@ import {
 } from 'react-icons/fi';
 import ToastContext from '../context/ToastContext';
 
-const BASE_URL = 'http://localhost:5000/api';
+const BASE_URL = `${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api`;
 
 // ===== LOCAL KEYFRAME ANIMATIONS =====
 // Kept in-page with a bk- prefix so these keyframes never clash

@@ -12,7 +12,7 @@ import {
 // Default export — same pattern as CheckIn.jsx
 import ToastContext from '../context/ToastContext';
 
-const BASE_URL = 'http://localhost:5000/api';
+const BASE_URL = `${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api`;
 
 // ===== AUTH HEADER HELPER =====
 // Builds a Bearer token header for JWT-protected admin routes. Accepts any
