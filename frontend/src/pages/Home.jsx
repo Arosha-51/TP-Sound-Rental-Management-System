@@ -309,7 +309,7 @@ function Home() {
 
             <ActionButton
               variant="ghost"
-              onClick={() => (window.location.href = 'tel:+94771234567')}
+              onClick={() => (window.location.href = 'tel:+94715519846')}
               className="px-8 py-3.5 text-base"
             >
               <FiPhone size={20} className="transition-transform duration-300 group-hover/btn:rotate-12" /> Call Now
