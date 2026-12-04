@@ -16,6 +16,22 @@ import { API_URL, buildAuthHeaders, getStoredToken, clearSession, useAuth } from
 
 const useToast = () => useContext(ToastContext);
 
+// ===== PHONE FORMAT HELPERS =====
+// Canonical backend storage format is 07XXXXXXXX (10 digits, leading zero).
+// The UI works with 9 digits after a fixed "+94" prefix and converts on the
+// boundaries: stored 07... -> display 9 digits, entered 9 digits -> store 0+....
+//
+// Extracts the 9 local digits (no leading zero) from any stored phone format:
+//   0771234567  -> 771234567
+//   +94771234567 -> 771234567
+//   94771234567  -> 771234567
+const toLocalDigits = (phone) => {
+  if (!phone || typeof phone !== 'string') return '';
+  let d = phone.replace(/[^0-9]/g, '');
+  if (d.startsWith('947') && d.length === 11) return d.slice(2); // +94 / 94 prefix
+  return d.replace(/^0+/, ''); // strip local leading zeros
+};
+
 // ===== LOCAL ACTION BUTTON =====
 // Page-specific variant of the shared button component (Navbar ships its own).
 // Supports primary/ghost/edit-outline/danger styles, click-point ripples, and
@@ -117,7 +133,7 @@ function Profile() {
 
   const [form, setForm] = useState({
     name: user?.name || '',
-    phone: user?.phone || '',
+    phone: toLocalDigits(user?.phone), // form holds 9 local digits, no leading zero
     address: user?.address || '',
   });
 
@@ -125,7 +141,7 @@ function Profile() {
   // in-progress edits while the user is in edit mode
   useEffect(() => {
     if (user && !editMode) {
-      setForm({ name: user.name || '', phone: user.phone || '', address: user.address || '' });
+      setForm({ name: user.name || '', phone: toLocalDigits(user.phone), address: user.address || '' });
       setProfileImg(user.profileImage || null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -334,11 +350,14 @@ function Profile() {
 
     try {
       setSaving(true);
+
+      // Convert the 9 local digits to the canonical backend format 07XXXXXXXX
       const cleanPhone = form.phone.replace(/\s/g, '');
+      const payloadPhone = '0' + cleanPhone;
 
       const res = await axios.put(
         `${API_URL}/users/${userId}`,
-        { ...form, phone: cleanPhone, profileImage: profileImg },
+        { name: form.name.trim(), phone: payloadPhone, address: form.address, profileImage: profileImg },
         {
           headers: buildAuthHeaders(),
           timeout: 15000,
@@ -348,7 +367,7 @@ function Profile() {
       const serverData = res.data?.user || res.data;
       applyUserUpdate(serverData);
 
-      setForm({ name: serverData.name || '', phone: serverData.phone || '', address: serverData.address || '' });
+      setForm({ name: serverData.name || '', phone: toLocalDigits(serverData.phone), address: serverData.address || '' });
       setProfileImg(serverData.profileImage || profileImg);
       setEditMode(false);
       notifySuccess('Profile Saved!', 'Your profile has been updated successfully.');
@@ -364,6 +383,8 @@ function Profile() {
           notifyError('Account Not Found', 'Your user account could not be located.');
         } else if (status === 400) {
           notifyError('Invalid Details', serverMsg || 'Please check your inputs and try again.');
+        } else if (status === 409) {
+          notifyError('Phone Already In Use', serverMsg || 'This phone number belongs to another account.');
         } else {
           notifyError('Update Failed', serverMsg || 'Something went wrong. Please try again.');
         }
@@ -381,7 +402,7 @@ function Profile() {
 
   const handleCancel = () => {
     setEditMode(false);
-    setForm({ name: user?.name || '', phone: user?.phone || '', address: user?.address || '' });
+    setForm({ name: user?.name || '', phone: toLocalDigits(user?.phone), address: user?.address || '' });
     setProfileImg(user?.profileImage || null);
     notifyInfo('Edit Cancelled', 'Your changes were discarded.');
   };
@@ -447,6 +468,15 @@ function Profile() {
   }
 
   const initials = (user.name || 'U').charAt(0).toUpperCase();
+
+  // Display-only phone: stored 07XXXXXXXX becomes "+94 77 123 4567"
+  const displayPhone = () => {
+    const d = toLocalDigits(user.phone);
+    if (!d) return 'Not provided';
+    if (d.length > 5) return `+94 ${d.slice(0, 2)} ${d.slice(2, 5)} ${d.slice(5)}`;
+    if (d.length > 2) return `+94 ${d.slice(0, 2)} ${d.slice(2)}`;
+    return `+94 ${d}`;
+  };
 
   return (
     <div className="min-h-screen bg-[#0f0f0f] text-white flex flex-col w-full" style={{ fontFamily: "'Poppins', sans-serif" }}>
@@ -572,7 +602,7 @@ function Profile() {
                     />
                   </div>
                 ) : (
-                  <p className="text-white">{user.phone ? `+94 ${user.phone}` : 'Not provided'}</p>
+                  <p className="text-white">{displayPhone()}</p>
                 )}
               </div>
 

@@ -2,14 +2,26 @@ const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 
 // ===== PHONE NORMALIZER =====
-// Normalizes Sri Lankan phone numbers to the local 07XXXXXXXX format.
-// 0771234567 / +94771234567 / 94771234567 → 0771234567
+// Canonical storage format is 07XXXXXXXX (local, 10 digits, leading zero).
+// Accepts and converts:
+//   0771234567      -> 0771234567 (already canonical)
+//   +94771234567    -> 0771234567
+//   94771234567     -> 0771234567
+//   771234567       -> 0771234567 (9-digit input without country code)
 const normalizePhone = (phone) => {
   if (!phone || typeof phone !== 'string') return phone; // guard: undefined/null/object safe
-  let p = phone.replace(/[\s\-()]/g, '');
+  let p = phone.replace(/[\s\-()+]/g, '');
 
-  if (p.startsWith('+94')) p = '0' + p.slice(3);
-  else if (p.startsWith('94') && p.length === 11) p = '0' + p.slice(2);
+  if (p.startsWith('+94')) {
+    p = '0' + p.slice(3); // +94 771234567 -> 0771234567
+  } else if (p.startsWith('94') && p.length === 11) {
+    p = '0' + p.slice(2); // 94 771234567  -> 0771234567
+  } else if (p.startsWith('0')) {
+    // Already local: collapse multiple leading zeros just in case (e.g. +94 07...)
+    p = '0' + p.replace(/^0+/, '');
+  } else if (/^[1-9]\d{8}$/.test(p)) {
+    p = '0' + p; // 9-digit input like 771234567 -> 0771234567
+  }
 
   return p;
 };
@@ -44,6 +56,9 @@ const userSchema = new mongoose.Schema(
       default: 'customer',
     },
 
+    // Phone is ALWAYS stored in the canonical 07XXXXXXXX format.
+    // The pre-save hook normalizes variants (+94/9-digit) before validation runs,
+    // so the validator only ever sees the canonical format.
     phone: {
       type: String,
       required: [true, 'Phone number is required'],
@@ -51,7 +66,7 @@ const userSchema = new mongoose.Schema(
       trim: true,
       validate: {
         validator: function (v) {
-          return /^0\d{9}$/.test(v) || /^\+94\d{9}$/.test(v);
+          return /^0\d{9}$/.test(v);
         },
         message: 'Invalid phone number format (use 07XXXXXXXX)',
       },
@@ -111,7 +126,7 @@ const userSchema = new mongoose.Schema(
 // number and hashes the password with bcrypt. Both steps are guarded by
 // isModified so untouched fields are never re-processed.
 userSchema.pre('save', async function () {
-  // --- Phone normalization ---
+  // --- Phone normalization (strip +94 / collapse zeros -> canonical 07XXXXXXXX) ---
   if (this.isModified('phone') && this.phone && typeof this.phone === 'string') {
     this.phone = normalizePhone(this.phone);
   }
@@ -124,9 +139,9 @@ userSchema.pre('save', async function () {
 });
 
 // ===== PRE-FINDONE HOOK =====
-// Rewrites the phone number in findOne queries to the normalized format,
-// so a login lookup using +94... still matches the stored 07... document.
-// Failures are logged instead of thrown to avoid breaking the query.
+// Rewrites the phone number in findOne queries to the normalized canonical
+// format, so a login lookup using +94... still matches the stored 07...
+// document. Failures are logged instead of thrown to avoid breaking the query.
 userSchema.pre('findOne', async function () {
   try {
     const query = this.getQuery();

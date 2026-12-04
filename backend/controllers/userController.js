@@ -2,13 +2,23 @@ const User = require('../models/User');
 const Booking = require('../models/Booking');
 
 // ===== PHONE NORMALIZER =====
-// Matches the storage format in the User schema (07XXXXXXXX). Strips
-// spaces/dashes/brackets and converts +94 / 94-prefixed numbers to local form.
+// Mirrors the canonical storage format in the User schema (07XXXXXXXX).
+// Strips spaces/dashes/brackets/plus signs and converts +94 / 94-prefixed /
+// 9-digit numbers to the local 10-digit form before any regex check.
 const normalizePhone = (phone) => {
   if (!phone || typeof phone !== 'string') return phone;
-  let p = phone.replace(/[\s\-()]/g, '');
-  if (p.startsWith('+94')) p = '0' + p.slice(3);
-  else if (p.startsWith('94') && p.length === 11) p = '0' + p.slice(2);
+  let p = phone.replace(/[\s\-()+]/g, '');
+
+  if (p.startsWith('+94')) {
+    p = '0' + p.slice(3);
+  } else if (p.startsWith('94') && p.length === 11) {
+    p = '0' + p.slice(2);
+  } else if (p.startsWith('0')) {
+    p = '0' + p.replace(/^0+/, ''); // collapse leading zeros (covers "+94 07..." inputs)
+  } else if (/^[1-9]\d{8}$/.test(p)) {
+    p = '0' + p; // 9-digit input -> 10-digit local form
+  }
+
   return p;
 };
 
@@ -149,8 +159,8 @@ const uploadProfilePhoto = async (req, res) => {
 
 // ===== UPDATE OWN PROFILE =====
 // Whitelisted-field update; users may only change their own record.
-// Phone edits are normalized, format-checked, and verified unique before
-// being applied.
+// Phone edits are normalized to the canonical 07XXXXXXXX format,
+// format-checked, and verified unique before being applied.
 const updateUserProfile = async (req, res) => {
   try {
     if (req.user._id.toString() !== req.params.id) {
@@ -168,12 +178,13 @@ const updateUserProfile = async (req, res) => {
     }
 
     if (phone !== undefined) {
-      if (!phone.trim()) {
+      if (!String(phone).trim()) {
         return res.status(400).json({ message: 'Phone number cannot be empty' });
       }
-      const normalized = normalizePhone(phone.trim());
+      const normalized = normalizePhone(String(phone).trim());
 
-      if (!/^0\d{9}$/.test(normalized) && !/^\+94\d{9}$/.test(normalized)) {
+      // Canonical format check after normalization: 0 followed by 9 digits.
+      if (!/^0\d{9}$/.test(normalized)) {
         return res.status(400).json({ message: 'Invalid phone number format (use 07XXXXXXXX)' });
       }
 
