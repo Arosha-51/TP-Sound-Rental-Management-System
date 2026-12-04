@@ -1,10 +1,119 @@
 const User = require('../models/User');
+const Booking = require('../models/Booking');
 
 // ============================================
-// 🆕 Upload / Update profile photo (base64)
-// @route   PUT /api/users/profile/photo
-// @access  Private (JWT protected)
-// Body: { "profileImage": "data:image/jpeg;base64,..." }
+// Phone normalizer — User.js schema eke thiyena eka
+// ============================================
+const normalizePhone = (phone) => {
+  if (!phone || typeof phone !== 'string') return phone;
+  let p = phone.replace(/[\s\-()]/g, '');
+  if (p.startsWith('+94')) p = '0' + p.slice(3);
+  else if (p.startsWith('94') && p.length === 11) p = '0' + p.slice(2);
+  return p;
+};
+
+// ============================================
+// Friendly error handler
+// ============================================
+const handleUserError = (res, err, defaultMsg = 'Server error. Please try again later.') => {
+  if (err && err.code === 11000) {
+    const field = Object.keys(err.keyValue || {})[0] || 'field';
+    if (field === 'email') return res.status(409).json({ message: 'An account already exists with this email' });
+    if (field === 'phone') return res.status(409).json({ message: 'This phone number is already used by another account' });
+    return res.status(409).json({ message: 'An account already exists with these details' });
+  }
+  if (err && err.name === 'ValidationError') {
+    const first = Object.values(err.errors)[0];
+    return res.status(400).json({ message: first ? first.message : 'Invalid input data' });
+  }
+  console.error('User controller error:', err);
+  return res.status(500).json({ message: defaultMsg });
+};
+
+// ============================================
+// 🆕 @desc Update notification preferences (Email Alerts toggle)
+// @route PUT /api/users/notification-prefs
+// @access Private (JWT protected)
+// ============================================
+const updateNotificationPrefs = async (req, res) => {
+  try {
+    const { emailAlerts } = req.body;
+
+    if (typeof emailAlerts !== 'boolean') {
+      return res.status(400).json({ message: 'emailAlerts must be a boolean (true/false)' });
+    }
+
+    const updatedUser = await User.findByIdAndUpdate(
+      req.user._id,
+      { $set: { 'notificationPrefs.emailAlerts': emailAlerts } },
+      { new: true, runValidators: true }
+    ).select('-password');
+
+    if (!updatedUser) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    res.status(200).json({
+      message: emailAlerts
+        ? 'Email alerts enabled — you will receive booking updates by email'
+        : 'Email alerts disabled — you will only see updates in your notifications bell',
+      notificationPrefs: updatedUser.notificationPrefs,
+    });
+  } catch (err) {
+    handleUserError(res, err);
+  }
+};
+
+// ============================================
+// 🆕 @desc Get notification preferences
+// @route GET /api/users/notification-prefs
+// @access Private (JWT protected)
+// ============================================
+const getNotificationPrefs = async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id).select('notificationPrefs');
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    res.status(200).json({ notificationPrefs: user.notificationPrefs });
+  } catch (err) {
+    handleUserError(res, err);
+  }
+};
+
+// ============================================
+// Get all customers (Admin only) — Screen #16 Customer Directory
+// ============================================
+const getCustomers = async (req, res) => {
+  try {
+    const customers = await User.find({ role: 'customer' })
+      .select('-password -__v')
+      .sort({ createdAt: -1 });
+
+    const bookings = await Booking.find({}).select('customerId status totalFee startDate endDate equipmentId');
+
+    const customersWithStats = customers.map((c) => {
+      const obj = c.toObject();
+      const mine = bookings.filter(
+        (b) => b.customerId && b.customerId.toString() === c._id.toString()
+      );
+      obj.rentals = mine.length;
+      obj.totalSpent = mine
+        .filter((b) => b.status === 'Completed')
+        .reduce((sum, b) => sum + (b.totalFee || 0), 0);
+      obj.hasActive = mine.some((b) => ['Approved', 'Active'].includes(b.status));
+      obj.status = obj.hasActive ? 'Active' : 'Inactive';
+      return obj;
+    });
+
+    res.status(200).json(customersWithStats);
+  } catch (err) {
+    handleUserError(res, err);
+  }
+};
+
+// ============================================
+// Upload / Update profile photo (base64)
 // ============================================
 const uploadProfilePhoto = async (req, res) => {
   try {
@@ -13,18 +122,13 @@ const uploadProfilePhoto = async (req, res) => {
     if (!profileImage) {
       return res.status(400).json({ message: 'Profile image is required' });
     }
-
-    // Base64 data URL එකක් විතරක් පිළිගන්නවා
     if (!profileImage.startsWith('data:image')) {
       return res.status(400).json({ message: 'Invalid image format' });
     }
-
-    // ~2MB image limit (base64 = original × ~1.33)
     if (profileImage.length > 2_700_000) {
       return res.status(400).json({ message: 'Profile image must be under 2MB' });
     }
 
-    // තමන්ගේම photo එක විතරයි — req.user එකෙන් (params id ඕන නෑ, safe)
     const updatedUser = await User.findByIdAndUpdate(
       req.user._id,
       { $set: { profileImage } },
@@ -41,24 +145,19 @@ const uploadProfilePhoto = async (req, res) => {
       user: updatedUser,
     });
   } catch (err) {
-    console.error('Photo upload error:', err);
-    res.status(500).json({ message: 'Server error. Please try again later.' });
+    handleUserError(res, err);
   }
 };
 
 // ============================================
-// @desc Update logged-in user's own profile
-// @route PUT /api/users/:id
-// @access Private (JWT protected)
+// Update logged-in user's own profile
 // ============================================
 const updateUserProfile = async (req, res) => {
   try {
-    // Security: user ට තමන්ගේම profile එක විතරයි වෙනස් කරන්න පුළුවන්
     if (req.user._id.toString() !== req.params.id) {
       return res.status(403).json({ message: 'Not authorized to update this profile' });
     }
 
-    // Whitelist: email / password / role / NIC මෙතනින් change කරන්න බෑ
     const allowedUpdates = {};
     const { name, phone, address, profileImage } = req.body;
 
@@ -68,8 +167,29 @@ const updateUserProfile = async (req, res) => {
       }
       allowedUpdates.name = name.trim();
     }
-    if (phone !== undefined) allowedUpdates.phone = phone.trim();
+
+    if (phone !== undefined) {
+      if (!phone.trim()) {
+        return res.status(400).json({ message: 'Phone number cannot be empty' });
+      }
+      const normalized = normalizePhone(phone.trim());
+
+      if (!/^0\d{9}$/.test(normalized) && !/^\+94\d{9}$/.test(normalized)) {
+        return res.status(400).json({ message: 'Invalid phone number format (use 07XXXXXXXX)' });
+      }
+
+      const phoneOwner = await User.findOne({ phone: normalized });
+      if (phoneOwner && phoneOwner._id.toString() !== req.params.id) {
+        return res.status(409).json({
+          message: 'This phone number is already used by another account',
+        });
+      }
+
+      allowedUpdates.phone = normalized;
+    }
+
     if (address !== undefined) allowedUpdates.address = address.trim();
+
     if (profileImage !== undefined) {
       if (profileImage && profileImage.length > 2_700_000) {
         return res.status(400).json({ message: 'Profile image must be under 2MB' });
@@ -81,7 +201,7 @@ const updateUserProfile = async (req, res) => {
       req.params.id,
       { $set: allowedUpdates },
       { new: true, runValidators: true }
-    ).select('-password'); // password කවුරුටත් යවන්නේ නෑ
+    ).select('-password');
 
     if (!updatedUser) {
       return res.status(404).json({ message: 'User not found' });
@@ -89,19 +209,15 @@ const updateUserProfile = async (req, res) => {
 
     res.json(updatedUser);
   } catch (err) {
-    console.error('Profile update error:', err);
-    res.status(500).json({ message: 'Server error. Please try again later.' });
+    handleUserError(res, err);
   }
 };
 
 // ============================================
-// @desc Get logged-in user's profile
-// @route GET /api/users/:id
-// @access Private
+// Get user profile (own or proprietor)
 // ============================================
 const getUserProfile = async (req, res) => {
   try {
-    // 🆕 Security fix: තමන්ගේම profile එක විතරක් බලන්න පුළුවන්
     if (req.user._id.toString() !== req.params.id && req.user.role !== 'proprietor') {
       return res.status(403).json({ message: 'Not authorized to view this profile' });
     }
@@ -112,29 +228,31 @@ const getUserProfile = async (req, res) => {
     }
     res.json(user);
   } catch (err) {
-    console.error('Get profile error:', err);
-    res.status(500).json({ message: 'Server error' });
+    handleUserError(res, err);
   }
 };
 
 // ============================================
-// @desc Delete logged-in user's own account
-// @route DELETE /api/users/:id
-// @access Private (JWT protected)
+// Delete logged-in user's own account
 // ============================================
 const deleteUserAccount = async (req, res) => {
   try {
-    // Security: user ට තමන්ගේම account එක විතරයි delete කරන්න පුළුවන්
     if (req.user._id.toString() !== req.params.id) {
       return res.status(403).json({ message: 'Not authorized to delete this account' });
     }
 
-    // User ගේ rental bookings ටික clean කරනවා (orphan records ඉතුරු වෙන්නේ නෑ)
     try {
-      const Booking = require('../models/Booking');
+      const activeCount = await Booking.countDocuments({
+        customerId: req.params.id,
+        status: { $in: ['Approved', 'Active', 'Pending'] },
+      });
+      if (activeCount > 0) {
+        return res.status(400).json({
+          message: 'You have active or pending bookings. Please complete or cancel them before deleting your account.',
+        });
+      }
       await Booking.deleteMany({ customerId: req.params.id });
     } catch (bookingErr) {
-      // Booking model එක හම්බවෙන්නේ නැත්නම් warning — account delete එක block වෙන්නේ නෑ
       console.error('Booking cleanup warning:', bookingErr.message);
     }
 
@@ -145,22 +263,17 @@ const deleteUserAccount = async (req, res) => {
 
     res.json({ message: 'Account deleted successfully.' });
   } catch (err) {
-    console.error('Account delete error:', err);
-    res.status(500).json({ message: 'Server error. Please try again later.' });
+    handleUserError(res, err);
   }
 };
 
 // ============================================
-// 🆕 @desc Change password (logged-in user)
-// @route PUT /api/users/password
-// @access Private (JWT protected)
-// Body: { "currentPassword": "...", "newPassword": "..." }
+// Change password (logged-in user)
 // ============================================
 const changePassword = async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body;
 
-    // --- Validation ---
     if (!currentPassword || !newPassword) {
       return res.status(400).json({ message: 'Current password and new password are required' });
     }
@@ -171,33 +284,32 @@ const changePassword = async (req, res) => {
       return res.status(400).json({ message: 'New password must be different from current password' });
     }
 
-    // req.user එකේ password නෑ (select('-password')) — නැවත DB එකෙන් ගන්නවා
     const user = await User.findById(req.user._id);
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    // --- Current password එක verify කරනවා ---
     const isMatch = await user.matchPassword(currentPassword);
     if (!isMatch) {
       return res.status(401).json({ message: 'Current password is incorrect' });
     }
 
-    // --- Password එක change කරනවා (pre-save hook eken auto-hash wenawa) ---
     user.password = newPassword;
     await user.save();
 
     res.json({ message: 'Password changed successfully' });
   } catch (err) {
-    console.error('Change password error:', err);
-    res.status(500).json({ message: 'Server error. Please try again later.' });
+    handleUserError(res, err);
   }
 };
 
 module.exports = {
-  uploadProfilePhoto, // 🆕
+  getCustomers,
+  uploadProfilePhoto,
   updateUserProfile,
   getUserProfile,
   deleteUserAccount,
   changePassword,
+  updateNotificationPrefs, // 🆕
+  getNotificationPrefs,    // 🆕
 };

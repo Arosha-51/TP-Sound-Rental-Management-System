@@ -1,22 +1,32 @@
 const express = require('express');
 const router = express.Router();
-const { protect } = require('../middleware/authMiddleware');
+const { protect, adminOnly } = require('../middleware/authMiddleware');
 const {
+  getCustomers,
   getUserProfile,
   updateUserProfile,
   uploadProfilePhoto,
-  changePassword, // 🆕
+  changePassword,
   deleteUserAccount,
+  updateNotificationPrefs, // 🆕
+  getNotificationPrefs,    // 🆕
 } = require('../controllers/userController');
 
-// 🆕 Change password (own account) — /:id ekata KALIN danna, nathnam
-//    Express /:id eka "password" kiyala match karawai!
-router.put('/password', protect, changePassword);
+// Customer Directory (Screen #16) — Proprietor witharai
+router.get(['/', '/customers'], protect, adminOnly, getCustomers);
 
-// 🆕 Upload profile photo (base64)
+// ============================================
+// 🆕 Notification Preferences — Email Alerts toggle
+// /:id ekata KALIN danna — path conflict wenne na
+// ============================================
+router.put('/notification-prefs', protect, updateNotificationPrefs);
+router.get('/notification-prefs', protect, getNotificationPrefs);
+
+// Static routes
+router.put('/password', protect, changePassword);
 router.put('/profile/photo', protect, uploadProfilePhoto);
 
-// All user routes are JWT protected
+// Own profile CRUD — JWT protected
 router.route('/:id')
   .get(protect, getUserProfile)
   .put(protect, updateUserProfile)
