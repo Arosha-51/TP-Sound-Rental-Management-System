@@ -671,8 +671,8 @@ function AdminLayout({ children }) {
 
         {/* Floating glass top bar — z-10 sits below page modals but above content */}
         <header
-          className="absolute top-0 left-0 right-0 z-10 mx-4 mt-4
-                     bg-[#161616]/50 backdrop-blur-2xl
+          className="absolute top-0 left-0 right-0 z-30 mx-4 mt-4
+                     bg-[#161616]/85 backdrop-blur-2xl
                      border border-white/10
                      rounded-2xl
                      shadow-[0_10px_40px_-12px_rgba(0,0,0,0.7),inset_0_1px_0_0_rgba(255,255,255,0.08)]"
