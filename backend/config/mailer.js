@@ -5,6 +5,7 @@
 // admin alerts for new/cancelled bookings and check-in settlements.
 
 const nodemailer = require('nodemailer');
+const https = require('https');
 
 const transporter = nodemailer.createTransport({
   service: 'gmail',
@@ -17,39 +18,55 @@ const transporter = nodemailer.createTransport({
   socketTimeout: 3000,
 });
 
-const dispatchEmail = async ({ to, senderName, subject, html }) => {
+const dispatchEmail = ({ to, senderName, subject, html }) => {
   if (process.env.BREVO_API_KEY) {
-        const BREVO_ENDPOINT = 'https://' + 'api' + '://';
-    const response = await fetch(BREVO_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'accept': 'application/json',
-        'api-key': process.env.BREVO_API_KEY,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
+    return new Promise((resolve, reject) => {
+      const payload = JSON.stringify({
         sender: { name: senderName, email: process.env.EMAIL_USER },
         to: [{ email: to }],
         subject,
         htmlContent: html,
-      }),
-    });
+      });
 
-    if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`Brevo API error (${response.status}): ${errText}`);
-    }
-    return;
+      const req = https.request(
+        {
+          hostname: 'api' + '.brevo.com',
+          path: '/v3/smtp/email',
+          method: 'POST',
+          family: 4,
+          headers: {
+            'accept': 'application/json',
+            'api-key': process.env.BREVO_API_KEY,
+            'content-type': 'application/json',
+            'content-length': Buffer.byteLength(payload),
+          },
+        },
+        (res) => {
+          let body = '';
+          res.on('data', (chunk) => (body += chunk));
+          res.on('end', () => {
+            if (res.statusCode >= 200 && res.statusCode < 300) {
+              resolve();
+            } else {
+              reject(new Error(`Brevo API error (${res.statusCode}): ${body}`));
+            }
+          });
+        }
+      );
+
+      req.on('error', reject);
+      req.write(payload);
+      req.end();
+    });
   }
 
-  await transporter.sendMail({
+  return transporter.sendMail({
     from: `"${senderName}" <${process.env.EMAIL_USER}>`,
     to,
     subject,
     html,
   });
 };
-
 
 /* ===== LOGO STRATEGY (PUBLIC URL FROM .env → EMAIL_LOGO_URL) ===== */
 const getLogoHtml = () => {
