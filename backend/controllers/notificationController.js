@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const Notification = require('../models/Notification');
-
+const Booking = require('../models/Booking');
 const getUserId = (req) => req.user?._id || req.user?.id;
 
 // The auth middleware sets the proprietor's role as 'proprietor', but we
@@ -26,6 +26,29 @@ exports.getMyNotifications = async (req, res) => {
     const userId = getUserId(req);
     if (!userId) {
       return res.status(401).json({ message: 'Not authorized' });
+    }
+
+    // Backfill notifications from existing customer bookings if none exist yet
+    if (!isAdminUser(req)) {
+      const existingCount = await Notification.countDocuments({ user: userId });
+      if (existingCount === 0) {
+        const pastBookings = await Booking.find({
+          $or: [{ user: userId }, { customer: userId }, { customerEmail: req.user?.email }],
+        }).populate('equipment', 'name');
+
+        if (pastBookings.length > 0) {
+          const backfillDocs = pastBookings.map((b) => ({
+            user: userId,
+            targetRole: 'customer',
+            bookingId: b._id,
+            title: `Booking ${b.status}`,
+            message: `Your booking ${b.bookingId} for ${b.equipment?.name || 'equipment'} is ${b.status}.`,
+            isRead: true,
+            createdAt: b.updatedAt || b.createdAt,
+          }));
+          await Notification.insertMany(backfillDocs);
+        }
+      }
     }
 
     const notifications = await Notification.find(buildQuery(req))
