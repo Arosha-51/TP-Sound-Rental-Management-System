@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useContext } from 'react';
-import { createPortal } from 'react-dom'; // ✅ NEW: Modal එක body එකට portal කරන්න
+import { createPortal } from 'react-dom'; // Renders modals into document.body to escape stacking contexts
 import axios from 'axios';
 import {
   FiPlus, FiEdit2, FiTrash2, FiSearch, FiUploadCloud,
@@ -10,27 +10,19 @@ import ToastContext from '../context/ToastContext';
 const BASE_URL = 'http://localhost:5000/api';
 
 /* =====================================================================
-   LOCAL KEYFRAMES — No external CSS file needed.
-
-   ✅ SCROLL-SWING FIX (Preserved):
-   1. Table container එකේ translateZ(0) layer hack එක නෑ.
-   2. Table rows වලින් ඔක්කොම animations අයින්.
-   3. Icon buttons + images වල transform-based hover නෑ (color/glow only).
-
-   ✅ Settings-Style Animations (Preserved):
-   - ActionButton + BigActionButton: hover lift + scale + shine + ripple.
-   - IconAction (table ඇතුලේ): hover transform නෑ — click-only press effect.
-
-   ✅ NEW (Z-Index / Portal Fix):
-   - Modal දෙකම (Add/Edit + Delete Confirm) දැන් createPortal වලින්
-     document.body එකට render වෙනවා — z-[9999] නිසා AdminLayout එකේ
-     sidebar (z-0) සහ top bar (z-40) දෙකටම උඩින් එනවා.
-   - Modal open වෙලා තියෙද්දී body scroll එක lock වෙනවා.
+   LOCAL KEYFRAMES
+   Animation rules kept deliberately narrow to avoid the scroll-swing bug:
+   1. No translateZ(0) layer hack on the table container.
+   2. No animations on table rows.
+   3. Icon buttons and images use color/glow hovers only, no transforms.
+   Modal components both render through createPortal with z-[9999], so
+   they sit above the AdminLayout sidebar and top bar, and opening one
+   locks body scroll to prevent background scroll-through.
    ===================================================================== */
 function InventoryStyles() {
   return (
     <style>{`
-      /* Header + Modal entrance animations (scroll area පිට) */
+      /* Header + Modal entrance animations (outside the scroll area) */
       @keyframes invFadeIn {
         from { opacity: 0; }
         to { opacity: 1; }
@@ -73,7 +65,7 @@ function InventoryStyles() {
 }
 
 /* =====================================================================
-   LOCAL ACTION BUTTON — Settings-style animations (Header + Modal only)
+   LOCAL ACTION BUTTON — Header/Modal buttons with lift, shine, ripple
    ===================================================================== */
 function ActionButton({ children, onClick, type = 'button', disabled = false, full = false, variant = 'primary', className = '', ...props }) {
   const [ripples, setRipples] = useState([]);
@@ -92,7 +84,6 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
       'bg-[#2a2a2a] text-gray-300 hover:bg-[#333] hover:text-white',
   };
 
-  // Settings-style motion base: lift + scale on hover (Header/Modal only)
   const motion =
     'transition-all duration-300 ease-out will-change-transform ' +
     'hover:-translate-y-1 hover:scale-[1.02] ' +
@@ -105,6 +96,8 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
     'focus:outline-none focus-visible:ring-2 focus-visible:ring-[#43B062] ' +
     'disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none';
 
+  // Spawns an expanding circle at the click point for a tactile ripple
+  // feel, cleaning it up shortly after the animation finishes.
   const handleClick = (e) => {
     if (disabled) return;
     const rect = e.currentTarget.getBoundingClientRect();
@@ -128,7 +121,7 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
       className={`${base} ${motion} ${variants[variant]} ${full ? 'w-full' : ''} ${className}`}
       {...props}
     >
-      {/* Settings-style hover shine sweep */}
+      {/* Shine sweep on hover */}
       <span className="absolute inset-0 pointer-events-none">
         <span className="absolute top-0 left-0 h-full w-1/2 -translate-x-[150%] bg-gradient-to-r from-transparent via-white/25 to-transparent skew-x-[-20deg] transition-transform duration-700 ease-out group-hover/btn:translate-x-[350%]"></span>
       </span>
@@ -187,7 +180,7 @@ function BigActionButton({ children, onClick, type = 'button', disabled = false,
                   disabled:hover:translate-y-0 disabled:hover:scale-100
                   disabled:hover:shadow-none ${className}`}
     >
-      {/* Settings-style hover shine sweep */}
+      {/* Shine sweep on hover */}
       <span className="absolute inset-0 pointer-events-none">
         <span className="absolute top-0 left-0 h-full w-1/2 -translate-x-[150%] bg-gradient-to-r from-transparent via-white/25 to-transparent skew-x-[-20deg] transition-transform duration-700 ease-out group-hover/bigbtn:translate-x-[350%]"></span>
       </span>
@@ -211,7 +204,8 @@ function BigActionButton({ children, onClick, type = 'button', disabled = false,
 
 /* =====================================================================
    SMALL ICON BUTTON (table row Edit / Delete)
-   ✅ FIX preserved: scale/transform hover නෑ (scroll-swing fix එක රැකෙනවා).
+   No transform-based hover to preserve the scroll-swing fix; the active
+   press scale is click-only motion.
    ===================================================================== */
 function IconAction({ children, onClick, danger = false, title }) {
   return (
@@ -234,10 +228,12 @@ function IconAction({ children, onClick, danger = false, title }) {
 
 /* =====================================================================
    PREMIUM DELETE CONFIRMATION MODAL (Screen #20)
-   ✅ NEW: createPortal(document.body) + z-[9999] — sidebar එකට උඩින් එනවා
+   Rendered via createPortal into document.body with z-[9999] so it
+   always stacks above the layout sidebar and top bar regardless of
+   parent stacking contexts.
    ===================================================================== */
 function DeleteConfirmModal({ item, onConfirm, onCancel, deleting }) {
-  // ✅ NEW: ESC key එකෙනුත් close වෙන්න
+  // Allow closing the modal with the Escape key while not deleting
   useEffect(() => {
     const handleEsc = (e) => e.key === 'Escape' && !deleting && onCancel();
     document.addEventListener('keydown', handleEsc);
@@ -265,7 +261,7 @@ function DeleteConfirmModal({ item, onConfirm, onCancel, deleting }) {
           <FiX size={18} />
         </button>
 
-        {/* Danger Icon — pulse ring + shake animation */}
+        {/* Danger icon with ring pulse and one-shot shake */}
         <div className="flex flex-col items-center mb-5">
           <div
             className="w-16 h-16 rounded-full bg-[#E5604C]/10 border border-[#E5604C]/40 flex items-center justify-center text-[#E5604C]"
@@ -337,12 +333,14 @@ function DeleteConfirmModal({ item, onConfirm, onCancel, deleting }) {
         </div>
       </div>
     </div>,
-    document.body // ✅ NEW: React root එකෙන් පිට, body එකට direct render
+    document.body // Render outside the React root directly into body
   );
 }
 
 /* =====================================================================
    MAIN ADMIN INVENTORY COMPONENT
+   Full CRUD screen (Screen #12 + #13): lists all equipment with search
+   and status badges, and manages Add/Edit and Delete via portal modals.
    ===================================================================== */
 const AdminInventory = () => {
     const [equipment, setEquipment] = useState([]);
@@ -360,7 +358,6 @@ const AdminInventory = () => {
     const [deleteTarget, setDeleteTarget] = useState(null);
     const [confirmingDelete, setConfirmingDelete] = useState(false);
 
-    // ✅ NEW: drag & drop state
     const [dragOver, setDragOver] = useState(false);
 
     const { showToast } = useContext(ToastContext);
@@ -380,7 +377,8 @@ const AdminInventory = () => {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    // ✅ NEW: Modal open වෙලා තියෙද්දී page පිටස්තර scroll වෙන එක නවත්තනවා
+    // Lock body scroll while any modal is open so the page behind
+    // cannot scroll independently of the overlay.
     useEffect(() => {
         if (isModalOpen || deleteTarget) {
             document.body.style.overflow = 'hidden';
@@ -400,7 +398,7 @@ const AdminInventory = () => {
         setImagePreview(file ? URL.createObjectURL(file) : null);
     };
 
-    // ✅ NEW: drag & drop handler (upload zone එකට)
+    // Same assignment as file input but sourced from a dropped file
     const handleDropFile = (e) => {
         e.preventDefault();
         setDragOver(false);
@@ -411,6 +409,9 @@ const AdminInventory = () => {
         }
     };
 
+    // Submits the form as multipart/form-data so the selected image file
+    // and text fields travel together. Reuses the same endpoint family
+    // for create (POST) and update (PUT), then refreshes the table.
     const handleSubmit = async (e) => {
         e.preventDefault();
         try {
@@ -484,6 +485,7 @@ const AdminInventory = () => {
         }
     };
 
+    // Reset every piece of modal/image/form state back to defaults
     const closeModal = () => {
         setIsModalOpen(false);
         setEditingId(null);
@@ -493,6 +495,7 @@ const AdminInventory = () => {
         setFormData({ name: '', category: '', dailyRate: '', securityDeposit: '', imageUrl: '', description: '' });
     };
 
+    // Opens the modal in Add mode with a blank form
     const openAddModal = () => {
         setIsModalOpen(true);
         setEditingId(null);
@@ -502,7 +505,7 @@ const AdminInventory = () => {
         setFormData({ name: '', category: '', dailyRate: '', securityDeposit: '', imageUrl: '', description: '' });
     };
 
-    // Search Filter Logic
+    // Search across name, code, and category
     const filteredEquipment = equipment.filter(item =>
         item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
         item.equipmentCode?.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -513,7 +516,7 @@ const AdminInventory = () => {
         <div className="text-white" style={{ animation: 'invFadeIn 0.4s ease-out' }}>
             <InventoryStyles />
 
-            {/* ============ Cursive Welcome Header ============ */}
+            {/* ===== Cursive Welcome Header ===== */}
             <div className="mb-10" style={{ animation: 'invSlideUp 0.5s ease-out' }}>
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
                     <div>
@@ -542,7 +545,7 @@ const AdminInventory = () => {
                 </div>
             </div>
 
-            {/* ============ Search + Table Container ============ */}
+            {/* ===== Search + Table Container ===== */}
             <div
                 className="bg-[#131313] border border-[#2a2a2a] rounded-xl overflow-hidden"
                 style={{ animation: 'invRevealUp 0.6s cubic-bezier(0.22,1,0.36,1) 0.45s backwards' }}
@@ -561,9 +564,8 @@ const AdminInventory = () => {
                     </div>
                 </div>
 
-                {/* Table */}
-                {/* ✅ FIX preserved: translateZ(0) GPU layer hack එක නෑ —
-                    plain overflow-x-auto. Scroll swing fix එක රැකගෙන තියෙනවා. */}
+                {/* Table — plain overflow-x-auto container, no GPU layer hack,
+                    which keeps the vertical scroll-swing fix intact */}
                 <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                         <thead>
@@ -649,8 +651,8 @@ const AdminInventory = () => {
                 </div>
             </div>
 
-            {/* ============ Premium Delete Confirmation Modal (Screen #20) ============
-                ✅ NEW: Portal එකෙන් body එකට render වෙනවා */}
+            {/* ===== Premium Delete Confirmation Modal (Screen #20) =====
+                Rendered through createPortal into document.body */}
             {deleteTarget && createPortal(
                 <DeleteConfirmModal
                     item={deleteTarget}
@@ -661,9 +663,9 @@ const AdminInventory = () => {
                 document.body
             )}
 
-            {/* ============ Add/Edit Modal (Screen #13) ============
-                ✅ NEW: මුළු modal එකම createPortal වලින් body එකට render වෙනවා.
-                z-[9999] නිසා AdminLayout එකේ sidebar + top bar දෙකටම උඩින් එනවා. */}
+            {/* ===== Add/Edit Modal (Screen #13) =====
+                Rendered via createPortal with z-[9999] so it sits above the
+                AdminLayout sidebar and top bar */}
             {isModalOpen && createPortal(
                 <div
                     className="fixed inset-0 bg-black/80 backdrop-blur-sm flex justify-center items-center z-[9999] p-4"
@@ -742,7 +744,9 @@ const AdminInventory = () => {
                                 </div>
                             </div>
 
-                            {/* Image Upload Zone — ✅ NEW: Drag & Drop support එකත් එක්ක */}
+                            {/* ===== Image Upload Zone =====
+                                Supports click selection and drag-and-drop with
+                                a live preview of the chosen file */}
                             <div>
                                 <label className="text-xs text-gray-400 mb-1 block">Equipment Image</label>
                                 <label
@@ -815,7 +819,7 @@ const AdminInventory = () => {
                         </form>
                     </div>
                 </div>,
-                document.body // ✅ NEW: root එකෙන් පිට body එකට
+                document.body // Render outside the React root directly into body
             )}
         </div>
     );

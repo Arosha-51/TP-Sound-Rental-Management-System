@@ -2,27 +2,27 @@ import { createContext, useState, useContext, useCallback, useMemo, useEffect } 
 import axios from 'axios';
 import { authAPI } from '../services/api';
 
-/* ============================================================
-   🔧 SHARED CONFIG — Profile.jsx / Navbar.jsx walata meka import
-   karanna puluwan (API_URL + token helpers duplicated na)
-   ============================================================ */
+// ===== SHARED CONFIG =====
+// Exported so Profile.jsx / Navbar.jsx can reuse the same base URL
+// and token helpers instead of duplicating them.
 export const API_URL = 'http://localhost:5000/api';
 
-/* 🔑 Token read — priority order:
-   1. 'token' key (standard)
-   2. 'userInfo' eke nested token (legacy/fallback) */
+// ===== TOKEN HELPERS =====
+// Reads the auth token with a priority order: the standard 'token'
+// key first, then a nested token inside 'userInfo' (covers older
+// sessions). If found in the legacy location, it self-heals by
+// migrating the value into the proper key.
 export const getStoredToken = () => {
   try {
     const direct = localStorage.getItem('token');
     if (direct && direct !== 'null' && direct !== 'undefined') return direct;
 
-    // Fallback: userInfo eken extract (purana sessions cover karanna)
+    // Legacy fallback: pull the token out of userInfo if present
     const raw = localStorage.getItem('userInfo');
     if (raw) {
       const parsed = JSON.parse(raw);
       const nested = parsed?.token || parsed?.accessToken;
       if (nested) {
-        // Self-heal: token eka proper key ekata migrate karanawa
         localStorage.setItem('token', nested);
         return nested;
       }
@@ -33,23 +33,28 @@ export const getStoredToken = () => {
   }
 };
 
-/* 🛠 Ready-made auth header — safe buildAuthHeaders */
+// Convenience helper that builds an Authorization header only when
+// a token exists, so callers never send an empty/broken header.
 export const buildAuthHeaders = () => {
   const token = getStoredToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
 };
 
-/* 🧹 Full session clear */
+// Wipes the full session (token + user profile) from storage.
 export const clearSession = () => {
   try {
     localStorage.removeItem('token');
     localStorage.removeItem('userInfo');
   } catch {
-    /* storage blocked — ignore */
+    /* storage unavailable — ignore */
   }
 };
 
-/* 🧺 Persisted user safely read + parse */
+//===== SESSION READ =====
+// Loads the persisted user profile from storage and strips out any
+// token fields so state only carries user data. Corrupt or invalid
+// entries trigger a session clear rather than letting bad data flow
+// through the app.
 const readStoredUser = () => {
   try {
     const raw = localStorage.getItem('userInfo');
@@ -67,11 +72,12 @@ const readStoredUser = () => {
   }
 };
 
-/* ============================================================
-   ⚡ GLOBAL AXIOS INTERCEPTOR — hama request ekakatama
-   automatic auth header. Meken pages walin manual headers
-   danna one na (TrackBooking, Profile, MyBookings... okkoma).
-   ============================================================ */
+// ===== GLOBAL AXIOS INTERCEPTOR =====
+// Attaches the Authorization header to every outgoing request
+// automatically, so individual pages (TrackBooking, Profile,
+// MyBookings, etc.) never need to build headers manually. Also
+// clears stale sessions when the backend rejects an expired token.
+// Installed only once regardless of how many times AuthProvider mounts.
 let interceptorInstalled = false;
 
 const installAxiosInterceptor = () => {
@@ -87,12 +93,12 @@ const installAxiosInterceptor = () => {
     return config;
   });
 
-  // 401 awoth stale session eka auto-clear (expired/invalid token)
+  // On 401, clear the stale session, but skip auth endpoints since
+  // they legitimately return 401 for wrong credentials / bad OTP.
   axios.interceptors.response.use(
     (res) => res,
     (err) => {
       if (err.response?.status === 401) {
-        // Login/Register endpoints 401 ganna eka normal — clear karanna epa
         const url = err.config?.url || '';
         const isAuthCall = url.includes('/auth/login') || url.includes('/auth/register') || url.includes('/auth/verify-otp');
         if (!isAuthCall) {
@@ -104,9 +110,8 @@ const installAxiosInterceptor = () => {
   );
 };
 
-/* ============================================================
-   Context — default (safety) shape
-   ============================================================ */
+// ===== CONTEXT =====
+// Default (safety) shape returned when no provider is mounted.
 const AuthContext = createContext({
   user: null,
   isLoggedIn: false,
@@ -119,11 +124,12 @@ const AuthContext = createContext({
   updateUser: () => {},
 });
 
-/* 🔑 Response shape handling — backend eken ena HAMA format ekak cover:
-   - { token, user: {...} }
-   - { ...userFields, token }        ← oyage backend eke format eka (sanitizeUser + token spread)
-   - { accessToken, user: {...} }
-   - { data: { token, user } }       ← some wrappers */
+// ===== NORMALIZATION =====
+// Handles every response shape the backend may return:
+//   - { token, user: {...} }
+//   - { ...userFields, token }  (sanitizeUser spread, current format)
+//   - { accessToken, user: {...} }
+//   - { data: { token, user } } (wrapped payload)
 const extractAuthData = (data) => {
   const src = data?.data && typeof data.data === 'object' && !data.data.email ? data.data : data;
   const token =
@@ -135,13 +141,16 @@ const extractAuthData = (data) => {
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(readStoredUser);
 
-  // 🚀 App load unama interceptor install + stale token self-heal
+  // Install the request/response interceptors on first load and run
+  // getStoredToken() once to trigger the legacy-token migration.
   useEffect(() => {
     installAxiosInterceptor();
-    getStoredToken(); // fallback migration trigger
+    getStoredToken();
   }, []);
 
-  /* ---------- Real-time profile update (Profile → Navbar sync) ---------- */
+  /* ---------- Real-time profile update (Profile -> Navbar sync) ---------- */
+  // Merges new profile fields into user state and persists them,
+  // stripping token fields so storage keeps user data only.
   const updateUser = useCallback((newData) => {
     setUser((prev) => {
       const updated = { ...(prev || {}), ...newData };
@@ -149,13 +158,16 @@ export const AuthProvider = ({ children }) => {
       try {
         localStorage.setItem('userInfo', JSON.stringify(userOnly));
       } catch {
-        /* quota errors ignore */
+        /* quota errors ignored */
       }
       return userOnly;
     });
   }, []);
 
-  /* 💾 Session persist — token GUARANTEED save wenawa */
+  /* ---------- Session persist ---------- */
+  // Guarantees the token and sanitized user profile are both saved
+  // after a successful login/verification. Storage failures are
+  // swallowed so an intermittent quota/block doesn't crash the flow.
   const persistSession = useCallback((token, userData) => {
     if (token) {
       try {
@@ -175,16 +187,17 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
-  /* ---------- REGISTER (STEP 1) ----------
-     OTP flow: register ekedi login wenne NA.
-     Backend 201 + "OTP sent" witharai. Session persist karanne NA.
-     🆕 status ekath return karanawa — Register.jsx 409 duplicates
-        field-level errors widiyata identify karanna eka ganna. */
+  /* ---------- REGISTER (STEP 1) ---------- */
+  // OTP flow: registering does NOT log the user in. The backend
+  // responds 201 with an "OTP sent" message only; no session is
+  // persisted yet. The HTTP status is passed through so Register.jsx
+  // can detect 409 duplicates and show field-level errors.
   const register = useCallback(async (userData) => {
     try {
       const { data } = await authAPI.register(userData);
       const { token, user: newUser } = extractAuthData(data);
-      // Edge case: backend eken token awoth (OTP-less flow) — handle anyway
+      // Edge case: if the backend returns a token (OTP-less flow),
+      // establish the session anyway.
       if (token && newUser) persistSession(token, newUser);
       return {
         success: true,
@@ -194,15 +207,17 @@ export const AuthProvider = ({ children }) => {
     } catch (err) {
       return {
         success: false,
-        status: err.response?.status, // 🆕 409 (duplicate), 400 (validation) etc.
+        status: err.response?.status, // 409 duplicate, 400 validation, etc.
         message: err.response?.data?.message || 'Registration failed. Please try again.',
       };
     }
   }, []);
 
-  /* ---------- VERIFY OTP (STEP 2) ----------
-     ✅ Backend: 200 OK + { ...user, token } → auto-login session persist
-     🆕 status ekath return karanawa (429 = too many attempts etc.) */
+  /* ---------- VERIFY OTP (STEP 2) ---------- */
+  // Backend returns 200 with the user object plus token, so a
+  // successful OTP check doubles as an auto-login. The status is
+  // surfaced to callers (e.g. 429 = too many attempts, 410 expired,
+  // 400 invalid OTP) so the UI can react appropriately.
   const verifyOtp = useCallback(async (email, otp) => {
     try {
       const { data } = await authAPI.verifyOtp(email, otp);
@@ -216,27 +231,28 @@ export const AuthProvider = ({ children }) => {
     } catch (err) {
       return {
         success: false,
-        status: err.response?.status, // 🆕 400 invalid OTP, 429 too many attempts, 410 expired
+        status: err.response?.status,
         message: err.response?.data?.message || 'OTP verification failed. Please try again.',
       };
     }
   }, []);
 
-  /* ---------- RESEND OTP ----------
-     🆕 status ekath return karanawa (429 cooldown errors cover karanna) */
+  /* ---------- RESEND OTP ---------- */
+  // Re-requests an OTP email. Falls back to the register endpoint when
+  // this route is unavailable (404/405), and propagates the status so
+  // cooldown errors (429) can be handled in the UI.
   const resendOtp = useCallback(
     async (email) => {
       try {
         const { data } = await authAPI.resendOtp(email);
         return { success: true, status: 200, message: data?.message || 'A new OTP has been sent to your email.' };
       } catch (err) {
-        // 404/405 → endpoint nathi nam fallback: register eken aye OTP yawanna
         if (err.response?.status === 404 || err.response?.status === 405) {
           return register({ email });
         }
         return {
           success: false,
-          status: err.response?.status, // 🆕 429 = "please wait X seconds" cooldown
+          status: err.response?.status,
           message: err.response?.data?.message || 'Could not resend OTP. Please try again.',
         };
       }
@@ -244,23 +260,24 @@ export const AuthProvider = ({ children }) => {
     [register]
   );
 
-  /* ---------- LOGIN ----------
-     ✅ Backend: { ...sanitizeUser(user), token } — extractAuthData eken
-     token eka catch karanawa. VerifyResponse shape wenas unath safe. */
+  /* ---------- LOGIN ---------- */
+  // Backend returns the sanitized user spread with a token; the token
+  // is located via extractAuthData, so minor response shape changes
+  // stay safe. Persistence is verified before reporting success.
   const login = useCallback(async (email, password) => {
     try {
       const { data } = await authAPI.login(email, password);
       const { token, user: userData } = extractAuthData(data);
 
       if (!token) {
-        // Backend eken token awoth na — mokak hari wela (dev env mismatch etc.)
+        // No token means something went wrong (e.g. dev env mismatch)
         console.error('Login: no token in backend response!', data);
         return false;
       }
 
       persistSession(token, userData);
 
-      // ✅ Double-check: token eka save unada kiyala verify
+      // Double-check the token actually landed in storage
       if (!localStorage.getItem('token')) {
         console.error('Login: token save failed (storage blocked?)');
         return false;
@@ -268,7 +285,7 @@ export const AuthProvider = ({ children }) => {
 
       return true;
     } catch (err) {
-      // needsVerification = true nam ayepa OTP page ekata yanna puluwan
+      // needsVerification lets the caller route to the OTP page
       if (err.response?.data?.needsVerification) {
         err.needsVerification = true;
         err.email = err.response?.data?.email;
@@ -284,7 +301,7 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
   }, []);
 
-  /* ---------- Derived values ---------- */
+  // ===== DERIVED CONTEXT VALUE =====
   const value = useMemo(
     () => ({
       user,
@@ -303,7 +320,9 @@ export const AuthProvider = ({ children }) => {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
-/* 🛟 Defensive hook */
+// ===== HOOK =====
+// Defensive accessor: if a component renders outside an
+// AuthProvider, return the safe no-op shape instead of crashing.
 export const useAuth = () => {
   const ctx = useContext(AuthContext);
   if (ctx) return ctx;

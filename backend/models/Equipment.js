@@ -1,5 +1,10 @@
 const mongoose = require('mongoose');
 
+// ===== EQUIPMENT MODEL =====
+// Catalog item definition (matching the rented items on rental contracts,
+// e.g. EQ-006 Yamaha Electronic Keyboard at LKR 5,000/day). The daily rate
+// feeds the booking fee calculation and the securityDeposit is the
+// refundable amount collected at check-out.
 const equipmentSchema = new mongoose.Schema({
   equipmentCode: {
     type: String,
@@ -47,9 +52,10 @@ const equipmentSchema = new mongoose.Schema({
   timestamps: true,
 });
 
-// ============================================
-// Auto-generate equipmentCode before saving
-// ============================================
+// ===== CODE AUTO-GENERATION =====
+// Generates the equipment code (e.g. EQ-009) the first time an item is
+// saved if one wasn't supplied. Codes are zero-padded and derived from the
+// current document count, as seen throughout the catalog and contracts.
 equipmentSchema.pre('save', async function() {
   if (!this.equipmentCode) {
     const count = await mongoose.model('Equipment').countDocuments();

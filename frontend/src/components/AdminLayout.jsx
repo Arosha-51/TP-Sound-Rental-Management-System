@@ -11,9 +11,7 @@ import { useAuth } from '../context/AuthContext';
 import ToastContext from '../context/ToastContext';
 import api from '../services/api';
 
-/* =====================================================================
-   LOGOUT hook (unchanged logic)
-   ===================================================================== */
+// ===== LOGOUT HOOK =====
 function usePerformLogout(navigate, notify, contextLogout) {
   return useCallback(() => {
     contextLogout?.();
@@ -31,9 +29,7 @@ function usePerformLogout(navigate, notify, contextLogout) {
   }, [navigate, notify, contextLogout]);
 }
 
-/* =====================================================================
-   NOTIFICATION TYPE → ICON + COLOR MAP
-   ===================================================================== */
+// ===== NOTIFICATION TYPE → ICON + COLOR MAP =====
 const NOTIF_STYLES = {
   admin_new_request:       { icon: <FiCalendar size={16} />,   bg: 'bg-[#43B062]/15', fg: 'text-[#43B062]', ring: 'border-[#43B062]/30' },
   admin_booking_cancelled: { icon: <FiX size={16} />,          bg: 'bg-[#E5604C]/15', fg: 'text-[#E5604C]', ring: 'border-[#E5604C]/30' },
@@ -55,20 +51,18 @@ const timeAgo = (dateStr) => {
   return new Date(dateStr).toLocaleDateString();
 };
 
-// Booking ID eken type eka guess karanna ("Request" / "Return" / "Cancelled")
+// Legacy notifications may carry no explicit type, so infer it from keywords in the message.
 const guessTypeFromMessage = (msg = '') => {
   if (msg.toLowerCase().includes('cancel')) return 'admin_booking_cancelled';
   if (msg.toLowerCase().includes('return') || msg.toLowerCase().includes('refund')) return 'admin_return_processed';
   return 'admin_new_request';
 };
 
-/* =====================================================================
-   ADMIN NOTIFICATION CENTER — Portal dropdown
-   - GET  /api/notifications          → notifications list (admin recipient)
-   - PUT  /api/notifications/:id/read → mark one as read
-   - PUT  /api/notifications/read-all (fallback: PATCH) → mark all as read
-   - 30s polling + fetch on open
-   ===================================================================== */
+// ===== ADMIN NOTIFICATION CENTER =====
+// Portal-based dropdown that anchors itself to the bell trigger.
+// Fetches /api/notifications each time it opens, supports mark-one
+// and mark-all read (PUT with a PATCH fallback for older backends),
+// and can filter the visible list down to unread items only.
 function AdminNotificationCenter({ open, onClose, triggerRef, navigate }) {
   const panelRef = useRef(null);
   const [pos, setPos] = useState({ top: 0, right: 0 });
@@ -78,7 +72,9 @@ function AdminNotificationCenter({ open, onClose, triggerRef, navigate }) {
 
   const unreadCount = notifs.filter((n) => !n.isRead).length;
 
-  // ---- position (same as profile dropdown) ----
+  // ===== PANEL POSITIONING =====
+  // Anchors the panel below the trigger's right edge and keeps it
+  // aligned on window resize and any ancestor scroll.
   const updatePosition = useCallback(() => {
     if (!triggerRef.current) return;
     const rect = triggerRef.current.getBoundingClientRect();
@@ -99,6 +95,7 @@ function AdminNotificationCenter({ open, onClose, triggerRef, navigate }) {
     };
   }, [open, updatePosition]);
 
+  // Close on outside click or Escape, while ignoring clicks on the trigger itself.
   useEffect(() => {
     if (!open) return;
     const handleClickOutside = (e) => {
@@ -116,7 +113,9 @@ function AdminNotificationCenter({ open, onClose, triggerRef, navigate }) {
     };
   }, [open, onClose, triggerRef]);
 
-  // ---- fetch every time panel opens ----
+  // ===== DATA FETCHING =====
+  // Re-fetches the full notification list every time the panel opens
+  // so the admin always sees the latest requests.
   useEffect(() => {
     if (!open) return;
     const fetchNotifs = async () => {
@@ -276,9 +275,10 @@ function AdminNotificationCenter({ open, onClose, triggerRef, navigate }) {
   );
 }
 
-/* =====================================================================
-   ADMIN PROFILE DROPDOWN (PORTAL) — (unchanged)
-   ===================================================================== */
+// ===== ADMIN PROFILE DROPDOWN =====
+// Portal-rendered profile card anchored to the header avatar.
+// Shows account details plus navigation to settings, the public
+// homepage, and the logout action.
 function AdminProfileDropdown({ open, onClose, triggerRef, navigate, admin, onLogout }) {
   const panelRef = useRef(null);
   const [pos, setPos] = useState({ top: 0, right: 0 });
@@ -389,9 +389,9 @@ function AdminProfileDropdown({ open, onClose, triggerRef, navigate, admin, onLo
   );
 }
 
-/* =====================================================================
-   PREMIUM BUTTON (unchanged)
-   ===================================================================== */
+// ===== PREMIUM BUTTON =====
+// Shared sidebar button with hover shine sweep and click ripple
+// effects layered behind the content.
 function PremiumButton({
   children, onClick, className = '',
   shine = true, rippleColor = 'bg-white/20',
@@ -438,9 +438,7 @@ function PremiumButton({
   );
 }
 
-/* =====================================================================
-   ADMIN LAYOUT
-   ===================================================================== */
+// ===== ADMIN LAYOUT =====
 function AdminLayout({ children }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -459,10 +457,13 @@ function AdminLayout({ children }) {
   const notifTriggerRef = useRef(null);
   const [unreadCount, setUnreadCount] = useState(0);
 
-  /* Badge pulse (state eken — ref hack ain kala) */
+  // Toggling this state re-triggers the badge's pulse animation when
+  // new unread notifications arrive.
   const [badgePulse, setBadgePulse] = useState(false);
 
-  /* ===== Admin profile fetch (unchanged) ===== */
+  /* ===== Admin profile ===== */
+  // Seed from localStorage so the header renders instantly on refresh,
+  // then reconcile with the live /auth/me profile.
   const [admin, setAdmin] = useState({
     name: localStorage.getItem('adminName') || 'Admin User',
     email: localStorage.getItem('adminEmail') || 'admin@tpsound.lk',
@@ -491,6 +492,8 @@ function AdminLayout({ children }) {
     return () => { cancelled = true; };
   }, []);
 
+  // Listen for a settings page update event so the header profile
+  // details refresh without a page reload.
   useEffect(() => {
     const handleProfileUpdate = (e) => {
       const u = e.detail || {};
@@ -503,7 +506,10 @@ function AdminLayout({ children }) {
     return () => window.removeEventListener('tp-admin-profile-updated', handleProfileUpdate);
   }, []);
 
-  /* 🔔 POLL: 30s eken unread count fetch — badge eka batigaya */
+  // ===== UNREAD POLLING =====
+  // Keeps the bell badge in sync by refreshing the unread count every
+  // 30 seconds. Failures are swallowed intentionally — a stale badge
+  // resolves on the next successful poll.
   const fetchUnreadCount = useCallback(async () => {
     try {
       const { data } = await api.get('/notifications');
@@ -512,7 +518,7 @@ function AdminLayout({ children }) {
       setUnreadCount(count);
       setBadgePulse((prev) => (count > 0 ? !prev : prev));
     } catch (err) {
-      // silent — badge eka count galahana unoth wadak nahe
+      // Stale badge is acceptable; next poll will retry.
     }
   }, []);
 
@@ -522,13 +528,13 @@ function AdminLayout({ children }) {
     return () => clearInterval(interval);
   }, [fetchUnreadCount]);
 
-  /* Panel open wena welema count eka refresh */
+  // Refresh the count immediately whenever the panel is about to open.
   const toggleNotif = () => {
     if (!notifOpen) fetchUnreadCount();
     setNotifOpen((o) => !o);
   };
 
-  /* Route + dropdown close sync (donna dropdowns) */
+  // Close both dropdowns whenever the route changes.
   useEffect(() => {
     setProfileOpen(false);
     setNotifOpen(false);
@@ -624,10 +630,9 @@ function AdminLayout({ children }) {
         <div className="absolute bottom-0 left-1/3 w-[500px] h-[500px] rounded-full bg-[#43B062]/[0.06] blur-[120px]"></div>
       </div>
 
-      {/* Floating glass sidebar (desktop)
-          ✅ Z-INDEX FIX: z-40 → z-20
-          Modal overlay eken (page modals z-40+) sidebar eka cover wenna.
-          Dropdown portals z-[9999] nisa ewa affect wenne nahe. */}
+      {/* Floating glass sidebar (desktop). Kept at z-20 so page modals
+          (z-40+) layer above it; the dropdown portals sit at z-[9999]
+          and are unaffected. */}
       <aside
         className="hidden lg:flex fixed top-4 bottom-4 left-4 w-64 z-20 flex-col
                    bg-[#161616]/55 backdrop-blur-2xl
@@ -638,7 +643,7 @@ function AdminLayout({ children }) {
         <SidebarContent />
       </aside>
 
-      {/* Mobile sidebar — z-50 thiyanawa (mobile overlay eka highest on-page layer) */}
+      {/* Mobile drawer — z-50 keeps the overlay as the highest on-page layer */}
       {mobileOpen && (
         <div className="lg:hidden fixed inset-0 z-50">
           <div
@@ -664,7 +669,7 @@ function AdminLayout({ children }) {
       {/* ===== MAIN CONTENT ===== */}
       <main className="lg:ml-[288px] h-full flex flex-col overflow-hidden relative z-10">
 
-        {/* Floating glass top bar — ✅ Z-INDEX FIX: z-30 → z-10 */}
+        {/* Floating glass top bar — z-10 sits below page modals but above content */}
         <header
           className="absolute top-0 left-0 right-0 z-10 mx-4 mt-4
                      bg-[#161616]/50 backdrop-blur-2xl
@@ -695,10 +700,10 @@ function AdminLayout({ children }) {
               </div>
             </div>
 
-            {/* Right — notification + profile trigger */}
+            {/* Trigger buttons: notifications + profile */}
             <div className="flex items-center gap-4">
 
-              {/* Notification bell — unread badge */}
+              {/* Notification bell with unread badge */}
               <div
                 ref={notifTriggerRef}
                 onClick={toggleNotif}
@@ -723,7 +728,7 @@ function AdminLayout({ children }) {
 
               <div className="h-6 w-[1px] bg-white/[0.08]"></div>
 
-              {/* Admin profile trigger */}
+              {/* Profile trigger */}
               <div
                 ref={profileTriggerRef}
                 onClick={() => setProfileOpen((o) => !o)}
@@ -756,7 +761,7 @@ function AdminLayout({ children }) {
         </div>
       </main>
 
-      {/* Portal-rendered dropdowns — z-[9999] nisa alokawema uda approved */}
+      {/* Dropdowns render through portals at z-[9999], safely above all page layers */}
       <AdminProfileDropdown
         open={profileOpen}
         onClose={() => setProfileOpen(false)}

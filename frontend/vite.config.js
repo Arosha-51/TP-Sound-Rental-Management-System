@@ -6,13 +6,16 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
+    // ===== DEV API PROXY =====
+    // Forwards backend-bound requests from the Vite dev server (5173) to the
+    // Express API (5000), so the frontend can call "/api/..." without CORS
+    // issues or hardcoding absolute URLs during local development.
     proxy: {
-      // /api වලින් යන requests backend එකට (5000) යවන්න
       '/api': {
         target: 'http://localhost:5000',
         changeOrigin: true,
       },
-      // Equipment images (uploads) වලටත් වැඩ කරන්න
+      // Equipment images and other uploaded files are served by the backend too
       '/uploads': {
         target: 'http://localhost:5000',
         changeOrigin: true,

@@ -10,16 +10,16 @@ import Loader from '../components/Loader';
 import ImageAdjustModal from '../components/ImageAdjustModal';
 import { cropImage } from '../utils/imageResize';
 import ToastContext from '../context/ToastContext';
-// ✅ AuthContext eken shared config + helpers — Profile page eke
-//    duplicate API_URL / token logic / user parsing ekak na!
+// Shared API config and auth helpers come from AuthContext, so this page
+// never duplicates API_URL, token handling, or user parsing logic locally.
 import { API_URL, buildAuthHeaders, getStoredToken, clearSession, useAuth } from '../context/AuthContext';
 
 const useToast = () => useContext(ToastContext);
 
-/* =====================================================================
-   LOCAL ACTION BUTTON (self-contained — Navbar eke NavAuthButton eka
-   separate nisa meka me page ekema witharak thiyenawa)
-   ===================================================================== */
+// ===== LOCAL ACTION BUTTON =====
+// Page-specific variant of the shared button component (Navbar ships its own).
+// Supports primary/ghost/edit-outline/danger styles, click-point ripples, and
+// a hover shine sweep that differs for solid vs outlined variants.
 function ActionButton({ children, onClick, type = 'button', disabled = false, full = false, variant = 'primary', className = '', ...props }) {
   const [ripples, setRipples] = useState([]);
 
@@ -68,6 +68,7 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
     if (onClick) onClick(e);
   };
 
+  // Solid variants sweep with white shine; outlined ones with a subtle green tint
   const sweepCls =
     variant === 'primary' || variant === 'danger-solid'
       ? 'bg-gradient-to-r from-transparent via-white/25 to-transparent'
@@ -94,13 +95,11 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
   );
 }
 
-/* =====================================================================
-   MY PROFILE PAGE — Premium Glass Toasts ✨
-   ✅ FIX: token eka dan AuthContext eke 'token' key eken read wenawa.
-      (kalin `stored.token` kiyala ganna eka 401 errors wela thibba!)
-   ✅ FIX: 401 unama clearSession() use karanawa (token + userInfo dekama)
-   ✅ FIX: updateUser() AuthContext eken — Navbar sync instant
-   ===================================================================== */
+// ===== MY PROFILE PAGE =====
+// Lets a logged-in customer view and edit name, phone, and address, and upload
+// a cropped profile photo. All requests read their token via AuthContext so it
+// matches the login flow's storage key; any 401 clears the session and logs out.
+// Updates also call updateUser() so the Navbar avatar/name sync instantly.
 function Profile() {
   const { user, updateUser, logout } = useAuth();
   const fileInputRef = useRef(null);
@@ -122,7 +121,8 @@ function Profile() {
     address: user?.address || '',
   });
 
-  // Sync form when user changes (not while editing)
+  // Keep the form in sync with the latest user data, but never overwrite
+  // in-progress edits while the user is in edit mode
   useEffect(() => {
     if (user && !editMode) {
       setForm({ name: user.name || '', phone: user.phone || '', address: user.address || '' });
@@ -131,7 +131,8 @@ function Profile() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
-  // Reveal animations
+  // Fade-in reveal animations as sections scroll into view; falls back to
+  // revealing everything immediately on browsers without IntersectionObserver
   useEffect(() => {
     const elements = document.querySelectorAll('.reveal');
     if (!('IntersectionObserver' in window)) {
@@ -152,8 +153,10 @@ function Profile() {
     return () => observer.disconnect();
   }, [user, editMode]);
 
+  // Sri Lankan numbers: 9 digits after +94, no leading zero (e.g. 771234567)
   const sriLankaPhoneRegex = /^[1-9][0-9]{8}$/;
 
+  // Normalizes input to digits and formats as "77 123 4567" while typing
   const handlePhoneChange = (e) => {
     let digits = e.target.value.replace(/[^0-9]/g, '');
     if (digits.startsWith('0')) digits = digits.replace(/^0+/, '');
@@ -176,6 +179,7 @@ function Profile() {
     return null;
   };
 
+  // Maps raw validation messages to friendlier toast title/message pairs
   const validationToTitleMsg = (msg) => {
     if (msg === 'Name cannot be empty.') {
       return ['Invalid Name', 'Please enter your full name before saving.'];
@@ -186,10 +190,9 @@ function Profile() {
     return ['Invalid Phone Number', msg];
   };
 
-  /* ---------- Session helpers (AuthContext-backed) ---------- */
+  /* ===== Session helpers (AuthContext-backed) ===== */
 
-  // 🔑 FIX: token eka SEPARATE 'token' key eken — userInfo eke nathi wela thibba.
-  //    getStoredToken() / buildAuthHeaders() AuthContext eken enawa.
+  // Prefers the live context user, falling back to parsed localStorage userInfo
   const getStoredUserId = () => {
     if (user?._id) return user._id;
     try {
@@ -201,12 +204,15 @@ function Profile() {
     }
   };
 
+  // Single exit path when a request is rejected for an expired session
   const handleSessionExpired = (title = 'Session Expired', msg = 'Please log in again to continue.') => {
     notifyError(title, msg);
-    clearSession(); // ✅ token + userInfo dekama clean wenawa (orphan na)
+    clearSession(); // wipes both token and userInfo so nothing is left orphaned
     logout?.();
   };
 
+  // Updates the shared AuthContext when available; otherwise writes userInfo
+  // directly and broadcasts the change so other components stay in sync
   const applyUserUpdate = (serverData) => {
     if (updateUser) {
       updateUser(serverData);
@@ -220,7 +226,7 @@ function Profile() {
     }
   };
 
-  /* ---------- Profile image (crop → immediate backend save) ---------- */
+  /* ===== Profile image (crop, then immediate backend save) ===== */
   const handleImageSelect = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -254,7 +260,8 @@ function Profile() {
     const userId = getStoredUserId();
     const token = getStoredToken();
 
-    // 🔑 FIX: token nathnam me widiyata clearly error eka pennanawa
+    // Missing auth data means the session is effectively gone — bail out early
+    // with a clear message instead of sending a request that will 401
     if (!userId || !token) {
       handleSessionExpired('Session Expired', 'Please log in again to update your profile photo.');
       setShowImageModal(false);
@@ -268,7 +275,7 @@ function Profile() {
         `${API_URL}/users/${userId}`,
         { profileImage: cropped },
         {
-          headers: buildAuthHeaders(), // ✅ Bearer <token> correct key eken
+          headers: buildAuthHeaders(),
           timeout: 30000,
         }
       );
@@ -310,7 +317,7 @@ function Profile() {
     setShowImageModal(false);
   };
 
-  /* ---------- Save profile ---------- */
+  /* ===== Save profile ===== */
   const handleSave = async () => {
     const validationError = validate();
     if (validationError) {
@@ -379,7 +386,7 @@ function Profile() {
     notifyInfo('Edit Cancelled', 'Your changes were discarded.');
   };
 
-  /* ---------- Delete account ---------- */
+  /* ===== Delete account ===== */
   const handleDeleteAccount = async () => {
     const userId = getStoredUserId();
     if (!userId || !getStoredToken()) {
@@ -394,6 +401,8 @@ function Profile() {
         timeout: 15000,
       });
 
+      // Hard redirect after wiping the session so every in-memory user
+      // reference (context, localStorage listeners) is fully reset
       clearSession();
       logout?.();
       notifySuccess('Account Deleted', 'Your account and all associated data have been permanently removed.');
@@ -423,7 +432,7 @@ function Profile() {
     }
   };
 
-  /* ---------- Not logged in ---------- */
+  /* ===== Not logged in ===== */
   if (!user) {
     return (
       <div className="min-h-screen bg-[#0f0f0f] text-white flex flex-col" style={{ fontFamily: "'Poppins', sans-serif" }}>
@@ -444,7 +453,7 @@ function Profile() {
       <Navbar />
 
       <main className="pt-32 pb-20 w-full px-6 sm:px-12 lg:px-20 flex-grow">
-        {/* Header */}
+        {/* ===== Page Header ===== */}
         <div className="mb-10 reveal">
           <div className="flex items-center gap-4 mb-4">
             <div className="h-[1px] w-8 bg-gray-600"></div>
@@ -465,7 +474,7 @@ function Profile() {
 
         {/* ===== Profile Card ===== */}
         <section className="bg-[#131313] border border-[#2a2a2a] rounded-2xl overflow-hidden reveal delay-100">
-          {/* Banner */}
+          {/* ===== Banner & Avatar ===== */}
           <div className="h-36 bg-gradient-to-r from-[#43B062]/25 via-[#43B062]/5 to-[#131313] border-b border-[#2a2a2a] relative">
             <div className="absolute -bottom-14 left-8 sm:left-12">
               <div className="relative group">
@@ -496,7 +505,7 @@ function Profile() {
           </div>
 
           <div className="pt-16 px-6 sm:px-12 pb-10">
-            {/* Name + Actions */}
+            {/* ===== Name & Edit Actions ===== */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8 md:pr-4">
               <div>
                 <h2 className="text-2xl font-semibold">{user.name}</h2>
@@ -597,7 +606,7 @@ function Profile() {
         </section>
       </main>
 
-      {/* Image Adjust Modal */}
+      {/* ===== Image Adjust Modal ===== */}
       <ImageAdjustModal
         open={showImageModal}
         imageSrc={selectedImage}
@@ -605,7 +614,7 @@ function Profile() {
         onClose={handleImageModalClose}
       />
 
-      {/* Delete Confirmation Modal */}
+      {/* ===== Delete Confirmation Modal ===== */}
       {showDeleteModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
           <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => !deleting && setShowDeleteModal(false)}></div>

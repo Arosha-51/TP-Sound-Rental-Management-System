@@ -1,4 +1,4 @@
-import { useState, useEffect, useContext } from 'react'; // ✅ useEffect add kala
+import { useState, useEffect, useContext } from 'react';
 import {
   FiLock, FiEye, FiEyeOff, FiShield, FiUser,
   FiMail, FiCheckCircle, FiAlertTriangle, FiKey,
@@ -6,9 +6,9 @@ import {
 import api from '../services/api';
 import ToastContext from '../context/ToastContext';
 
-/* =====================================================================
-   PREMIUM ACTION BUTTON (cursive-compatible — shine sweep + ripple)
-   ===================================================================== */
+// ===== ACTION BUTTON =====
+// Primary button with a click ripple and shine-sweep hover, matching the
+// shared design language used across the admin portal.
 function ActionButton({ children, onClick, type = 'button', disabled = false, full = false, className = '', ...props }) {
   const [ripples, setRipples] = useState([]);
 
@@ -22,6 +22,7 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
     'hover:shadow-[0_12px_28px_-8px_rgba(67,176,98,0.65),0_0_0_1px_rgba(67,176,98,0.4)] ' +
     'disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:scale-100';
 
+  // Spawns an expanding ripple anchored at the click coordinates.
   const handleClick = (e) => {
     if (disabled) return;
     const rect = e.currentTarget.getBoundingClientRect();
@@ -39,6 +40,7 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
 
   return (
     <button type={type} disabled={disabled} onClick={handleClick} className={`${base} ${full ? 'w-full' : ''} ${className}`} {...props}>
+      {/* Shine sweep that slides across on hover */}
       <span className="absolute inset-0 pointer-events-none">
         <span className="absolute top-0 left-0 h-full w-1/2 -translate-x-[150%] bg-gradient-to-r from-transparent via-white/25 to-transparent skew-x-[-20deg] transition-transform duration-700 ease-out group-hover/btn:translate-x-[350%]"></span>
       </span>
@@ -54,7 +56,7 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
   );
 }
 
-/* Per-field eye toggle */
+// Per-field eye toggle for password inputs.
 function EyeToggle({ active, onClick }) {
   return (
     <button
@@ -68,19 +70,14 @@ function EyeToggle({ active, onClick }) {
   );
 }
 
-/* =====================================================================
-   ADMIN SETTINGS — WHITE GLASSMORPHISM EDITION
-   ✅ FIX: Profile name + email dan /auth/me eken LIVE fetch wenawa
-      (kalin localStorage fallback witharai thibba — e nisa
-       "Admin User / admin@tpsound.lk" penala thibbe.
-       Dan backend eken PROPRIETOR_LOCK identity eka enawa:
-       "Tony Prabath / tpsound.info@gmail.com" ✅)
-   ===================================================================== */
+// ===== ADMIN SETTINGS =====
+// Profile card and change-password form. Identity details are first painted
+// from localStorage as a fallback, then refreshed live from /auth/me so the
+// hard-locked proprietor identity always overrides stale cached values.
 function AdminSettings() {
   const toastCtx = useContext(ToastContext);
   const { success, error } = toastCtx || {};
 
-  /* Profile details — first paint: localStorage fallback, then /auth/me live fetch */
   const [profile, setProfile] = useState({
     name: localStorage.getItem('adminName') || 'Admin User',
     email: localStorage.getItem('adminEmail') || 'admin@tpsound.lk',
@@ -90,17 +87,16 @@ function AdminSettings() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
 
-  /* Per-field visibility states */
+  // Per-field visibility states
   const [show, setShow] = useState({ current: false, next: false, confirm: false });
   const toggleShow = (field) => setShow((s) => ({ ...s, [field]: !s[field] }));
 
-  /* =================================================================
-     ✅ NEW: Mount wunama /auth/me eken live profile fetch
-     - api instance eken (baseURL + Bearer token auto via interceptor)
-     - Backend eken proprietor ta hard-locked identity eka enawa
-     - localStorage ekata save + AdminLayout dropdown ekata event
-       dispatch (instant sync — reload overweight na)
-     ================================================================= */
+  // ===== LIVE PROFILE FETCH =====
+  // On mount, resolves the proprietor identity via /auth/me using the shared
+  // api instance (baseURL + Bearer token handled by its interceptor). The
+  // result is cached in localStorage and broadcast so the AdminLayout header
+  // dropdown syncs instantly without a reload. On failure the fallback
+  // values remain in place.
   useEffect(() => {
     let cancelled = false;
 
@@ -116,7 +112,7 @@ function AdminSettings() {
 
         setProfile({ name, email });
 
-        // AdminLayout eke dropdown ekatath kiyanna
+        // Sync to the header dropdown in AdminLayout
         localStorage.setItem('adminName', name);
         localStorage.setItem('adminEmail', email);
         window.dispatchEvent(
@@ -124,7 +120,6 @@ function AdminSettings() {
         );
       } catch (err) {
         console.error('Failed to load profile:', err);
-        // Fail unata fallback values (localStorage) witharai pennanne
       }
     };
 
@@ -132,7 +127,7 @@ function AdminSettings() {
     return () => { cancelled = true; };
   }, []);
 
-  /* Client-side validation (toast-driven) */
+  // Client-side validation before hitting the API; surfaces issues as toasts.
   const validate = () => {
     if (!pw.current || !pw.next || !pw.confirm) {
       error?.('Missing Fields', 'All password fields are required.');
@@ -153,7 +148,10 @@ function AdminSettings() {
     return true;
   };
 
-  /* API call — api instance eken (baseURL + auth header auto via interceptor) */
+  // ===== PASSWORD CHANGE =====
+  // Sends the current and new password to the backend, shows a success or
+  // error toast, and resets the form fields plus visibility toggles on
+  // completion.
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!validate()) return;
@@ -197,7 +195,7 @@ function AdminSettings() {
         }
       `}</style>
 
-      {/* ---------- Heading (cursive accent) ---------- */}
+      {/* ===== HEADING ===== */}
       <div className="mb-8">
         <div className="flex items-center gap-4 mb-3">
           <div className="h-[1px] w-8 bg-[#43B062]/50"></div>
@@ -220,7 +218,7 @@ function AdminSettings() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
 
-        {/* ============== LEFT: Profile card — ✅ LIVE name + email ============== */}
+        {/* ===== PROFILE CARD (live name + email) ===== */}
         <section className={`${glassCard} lg:col-span-1 overflow-hidden`}>
           <div className="relative px-6 py-8 border-b border-white/[0.12] overflow-hidden">
             <div className="absolute top-0 left-6 right-6 h-[2px] bg-gradient-to-r from-transparent via-[#43B062] to-transparent opacity-80"></div>
@@ -269,7 +267,7 @@ function AdminSettings() {
           </div>
         </section>
 
-        {/* ============== RIGHT: Change Password ============== */}
+        {/* ===== CHANGE PASSWORD ===== */}
         <section className={`${glassCard} lg:col-span-2`}>
           <div className="relative px-6 py-5 border-b border-white/[0.12] overflow-hidden">
             <div className="absolute top-0 left-6 right-6 h-[2px] bg-gradient-to-r from-transparent via-[#43B062] to-transparent opacity-80"></div>

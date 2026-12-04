@@ -3,24 +3,24 @@ const Notification = require('../models/Notification');
 
 const getUserId = (req) => req.user?._id || req.user?.id;
 
-// ✅ FIX: role eka 'proprietor' kiyalath check karanawa
-// (authMiddleware.js eke admin eke role eka = proprietor)
-// + backwards compatibility ekak widihata 'admin' / isAdmin= true
+// The auth middleware sets the proprietor's role as 'proprietor', but we
+// also accept 'admin' and a legacy isAdmin flag for backwards compatibility.
 const isAdminUser = (req) =>
   req.user?.role === 'proprietor' ||
   req.user?.role === 'admin' ||
   req.user?.isAdmin === true;
 
-// Admin ta proprietor-targeted + broadcast notifications,
-// Customer ta tamge witharak
+// Admins see proprietor-targeted and broadcast notifications; customers
+// only see their own.
 const buildQuery = (req) =>
   isAdminUser(req)
     ? { targetRole: { $in: ['proprietor', 'all'] } }
     : { user: getUserId(req) };
 
-// ============================================
-// GET /api/notifications — mage notifications
-// ============================================
+// ===== GET MY NOTIFICATIONS =====
+// GET /api/notifications
+// Returns the latest 30 notifications for the current viewer plus an
+// unread count. Admins get the shop-wide feed, customers get their own.
 exports.getMyNotifications = async (req, res) => {
   try {
     const userId = getUserId(req);
@@ -45,9 +45,8 @@ exports.getMyNotifications = async (req, res) => {
   }
 };
 
-// ============================================
+// ===== MARK ALL AS READ =====
 // PUT /api/notifications/read-all
-// ============================================
 exports.markAllAsRead = async (req, res) => {
   try {
     const result = await Notification.updateMany(
@@ -65,9 +64,10 @@ exports.markAllAsRead = async (req, res) => {
   }
 };
 
-// ============================================
+// ===== MARK SINGLE NOTIFICATION AS READ =====
 // PUT /api/notifications/:id/read
-// ============================================
+// Admins can open any notification; customers can only touch their own,
+// so the user field is enforced in the filter for non-admin requests.
 exports.markAsRead = async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {

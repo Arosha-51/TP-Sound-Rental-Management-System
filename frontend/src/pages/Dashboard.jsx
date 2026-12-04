@@ -1,18 +1,17 @@
 /* =====================================================================
    ADMIN DASHBOARD (Screen #10)
    File: frontend/src/pages/Dashboard.jsx
-   ✅ API: GET /api/bookings (TC-09) | PUT /api/bookings/:id/status (TC-08)
-   ✅ STYLE: AdminBookings page premium chemistry fully matched:
-     • Cursive Serif headers (font-serif + Dancing Script accent)
-     • ActionButton / BigActionButton / IconAction (same motion set)
-     • Premium modals (dashPopIn + drop shadows + green gradient strip)
-     • Toast notifications (ToastContext)
-   ✅ Refresh spin only on click, stops after fetch.
-   ✅ FIX: ModalsFileType dan createPortal(document.body) eken render wenawa.
-     AdminLayout eke `main` element ekata `z-10` stacking context ekak
-     thiyena nisa, page eke ulle thiya modal ekak (z-[9999] unata) sidebar
-     ekata uda enne nahe. Portal eken body ekata giyama overlay eka
-     sidebar (z-20) + header okkoma uda yanawa → blur ekata cover wenawa.
+   API: GET /api/bookings (TC-09) | PUT /api/bookings/:id/status (TC-08)
+   Styling matches the AdminBookings page:
+     - Cursive serif headers (font-serif + Dancing Script accent)
+     - ActionButton / BigActionButton / IconAction (same motion set)
+     - Premium modals (dashPopIn + drop shadows + green gradient strip)
+     - Toast notifications via ToastContext
+   Refresh icon spins only on click, stopping after the fetch completes.
+   Modals render via createPortal(document.body): AdminLayout's `main`
+   creates a z-10 stacking context, so an in-page overlay (even z-[9999])
+   stays below the sidebar. Portalling to body lifts the overlay above
+   both the sidebar (z-20) and the header, letting backdrop-blur cover them.
    ===================================================================== */
 
 import React, { useState, useEffect, useContext } from 'react';
@@ -29,9 +28,10 @@ import {
 
 const BASE_URL = 'http://localhost:5000/api';
 
-/* =====================================================================
-   LOCAL KEYFRAMES — dash- prefix (bk- prefix eka AdminBookings eke)
-   ===================================================================== */
+// ===== LOCAL KEYFRAMES =====
+
+/* Prefixed dash- so they don't collide with the bk- animations
+   defined on the AdminBookings page. */
 function DashboardStyles() {
   return (
     <style>{`
@@ -64,9 +64,12 @@ function DashboardStyles() {
   );
 }
 
-/* =====================================================================
-   SHARED RIPPLE LOGIC
-   ===================================================================== */
+// ===== SHARED RIPPLE LOGIC =====
+
+/* Click feedback shared by the button components. Each ripple is sized
+   to cover its host and positioned relative to the cursor, then removed
+   after its animation completes. */
+
 function useRipples() {
   const [ripples, setRipples] = useState([]);
 
@@ -86,9 +89,8 @@ function useRipples() {
   return { ripples, spawnRipple };
 }
 
-/* =====================================================================
-   SHINE SWEEP LAYER
-   ===================================================================== */
+// ===== SHINE SWEEP LAYER =====
+
 function ShineLayer({ groupClass }) {
   return (
     <span className="absolute inset-0 pointer-events-none">
@@ -101,9 +103,10 @@ function ShineLayer({ groupClass }) {
   );
 }
 
-/* =====================================================================
-   ACTION BUTTON — AdminBookings motion set exactly
-   ===================================================================== */
+// ===== ACTION BUTTON =====
+
+/* Button matching the AdminBookings motion set: ripple on click, shine
+   sweep on hover, lift/scale animation, and four color variants. */
 function ActionButton({
   children, onClick, type = 'button', disabled = false,
   variant = 'primary', className = '', ...props
@@ -166,9 +169,9 @@ function ActionButton({
   );
 }
 
-/* =====================================================================
-   BIG ACTION BUTTON — sidebar portal links
-   ===================================================================== */
+// ===== BIG ACTION BUTTON =====
+
+/* Full-width emphasized button used for primary portal links. */
 function BigActionButton({ children, onClick, disabled = false, className = '' }) {
   const { ripples, spawnRipple } = useRipples();
 
@@ -208,9 +211,9 @@ function BigActionButton({ children, onClick, disabled = false, className = '' }
   );
 }
 
-/* =====================================================================
-   ICON ACTION — AdminBookings table/header icon button style
-   ===================================================================== */
+// ===== ICON ACTION =====
+
+/* Small square icon button for table headers and card corners. */
 function IconAction({ children, onClick, tone = 'green', title, disabled = false, className = '' }) {
   return (
     <button
@@ -234,18 +237,15 @@ function IconAction({ children, onClick, tone = 'green', title, disabled = false
   );
 }
 
-/* =====================================================================
-   PREMIUM MODAL OVERLAY — ✅ PORTAL FIX
-   -----------------------------------------------------------------
-   • createPortal(document.body) → AdminLayout eke `main` (z-10 stacking
-     context) eken pitama yanawa. Ithin sidebar (z-20) saha header (z-10)
-     okkoma overlay ekata PITIPASSE paint wenawa → backdrop-blur-md eken
-     dekama lassanata blur wenawa. (Notification dropdown eke wage —
-     eva already portal nisa ewa hariyata wada.)
-   • Escape key + backdrop click → close
-   ===================================================================== */
+// ===== MODAL OVERLAY (PORTAL) =====
+
+/* Renders through createPortal into document.body because AdminLayout's
+   `main` element forms a z-10 stacking context — an overlay mounted
+   inside the page would sit beneath the sidebar (z-20) regardless of
+   its own z-index. At body level, the blurred backdrop covers the
+   sidebar and header as intended (same pattern as the notification
+   dropdown). Closes on Escape key or backdrop click. */
 function ModalOverlay({ children, onClose }) {
-  // Escape key → close
   useEffect(() => {
     const handleEsc = (e) => e.key === 'Escape' && onClose?.();
     document.addEventListener('keydown', handleEsc);
@@ -267,6 +267,10 @@ function ModalOverlay({ children, onClose }) {
 
 /* =====================================================================
    MAIN DASHBOARD COMPONENT
+   Shows the four operational stat cards, the pending booking requests
+   table with approve/reject, a quick check-in widget with penalty
+   preview, the Generate-Contract modal (Screen #18), and the
+   Approve/Reject confirmation dialog (Screen #20).
    ===================================================================== */
 function Dashboard() {
   const navigate = useNavigate();
@@ -283,12 +287,12 @@ function Dashboard() {
     totalRevenue: 0,
   });
 
-  // Generate Contract Popup (Screen #18)
+  // Generate Contract Modal (Screen #18)
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedBooking, setSelectedBooking] = useState(null);
 
-  // Approve / Reject Confirmation Dialog (Screen #20)
-  const [confirmAction, setConfirmAction] = useState(null); // { booking, status }
+  // Approve / Reject Confirmation Dialog (Screen #20): { booking, status }
+  const [confirmAction, setConfirmAction] = useState(null);
 
   // Quick Check-In search
   const [checkInQuery, setCheckInQuery] = useState('');
@@ -302,8 +306,11 @@ function Dashboard() {
     { title: 'Monthly Revenue', value: `LKR ${statsData.totalRevenue.toLocaleString()}`, color: 'text-[#43B062]', icon: <FiTrendingUp className="text-[#43B062]" size={18} /> },
   ];
 
-  /* ------------------------- Data fetching ------------------------- */
+  // ===== DATA FETCHING =====
 
+  /* Loads bookings and keeps only Pending ones — the dashboard is purely
+     an approval queue; the full history lives on AdminBookings. Silent
+     mode skips the loading skeleton and error toast for manual refreshes. */
   const fetchBookings = async (silent = false) => {
     try {
       if (!silent) setLoading(true);
@@ -336,7 +343,8 @@ function Dashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /* Refresh spin fix — click karahama witharai spin, fetch scan ekedi stop */
+  /* Keeps the refresh icon spinning for a minimum of 600ms so a fast
+     fetch doesn't make the animation look glitchy. */
   const handleRefreshClick = async () => {
     if (spinRefresh) return;
     setSpinRefresh(true);
@@ -348,10 +356,12 @@ function Dashboard() {
     }
   };
 
-  /* ------------------------- Actions ------------------------- */
+  // ===== ACTIONS =====
 
   const openConfirmDialog = (booking, status) => setConfirmAction({ booking, status });
 
+  /* PUTs the new status, then optimistically removes the booking from
+     the queue and re-syncs the stat cards to reflect the change. */
   const handleStatusUpdate = async () => {
     const { booking, status } = confirmAction;
     try {
@@ -380,6 +390,8 @@ function Dashboard() {
     }
   };
 
+  /* Fetches the contract PDF as a blob and triggers a browser download,
+     cleaning up the object URL afterwards. */
   const handleDownloadPDF = async () => {
     if (!selectedBooking) return;
     try {
@@ -406,6 +418,9 @@ function Dashboard() {
     }
   };
 
+  /* Looks up an active rental by Booking ID or phone number. The search
+     endpoint may return an array or a single record, so both shapes are
+     handled before displaying the penalty preview. */
   const handleCheckInSearch = async (e) => {
     e.preventDefault();
     if (!checkInQuery.trim()) return;
@@ -428,11 +443,13 @@ function Dashboard() {
     }
   };
 
-  /* ------------------------- Helpers ------------------------- */
+  // ===== HELPERS =====
 
   const fmtDate = (d) =>
     new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
+  /* Penalty preview (FR-04): overdue days are rounded up, then priced
+     at the equipment's daily rate. */
   const calcLateFee = (booking) => {
     const overdueDays = Math.max(
       0,
@@ -442,14 +459,12 @@ function Dashboard() {
     return { overdueDays, lateFee: overdueDays * dailyRate };
   };
 
-  /* ================================================================
-     RENDER
-     ================================================================ */
+  /* ===== RENDER ===== */
   return (
     <div className="text-white" style={{ animation: 'dashFadeIn 0.4s ease-out' }}>
       <DashboardStyles />
 
-      {/* ============ Cursive Welcome Header ============ */}
+      {/* ===== WELCOME HEADER ===== */}
       <div className="mb-10" style={{ animation: 'dashSlideUp 0.5s ease-out' }}>
         <div className="flex items-center gap-3 mb-2">
           <div className="h-[1px] w-8 bg-[#43B062]/40"></div>
@@ -471,7 +486,7 @@ function Dashboard() {
         </p>
       </div>
 
-      {/* ============ Stats Cards (4 — staggered) ============ */}
+      {/* ===== STAT CARDS (staggered entrance) ===== */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
         {stats.map((stat, index) => (
           <div
@@ -489,7 +504,7 @@ function Dashboard() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* ============ LOKU CARD 1 — Pending Requests Table ============ */}
+        {/* ===== CARD 1 — PENDING REQUESTS TABLE ===== */}
         <div
           className="lg:col-span-2 bg-[#131313] border border-[#2a2a2a] rounded-xl overflow-hidden"
           style={{ animation: 'dashRevealUp 0.6s cubic-bezier(0.22,1,0.36,1) 0.45s backwards' }}
@@ -497,7 +512,7 @@ function Dashboard() {
           <div className="flex justify-between items-center px-6 py-5 border-b border-[#2a2a2a]">
             <h3 className="text-lg font-bold text-white">Pending Booking Requests</h3>
             <div className="flex items-center gap-3">
-              {/* Refresh — spin only on click */}
+              {/* Spin only while a click-triggered refresh is running */}
               <IconAction
                 title={spinRefresh ? 'Refreshing...' : 'Refresh'}
                 tone="green"
@@ -591,7 +606,7 @@ function Dashboard() {
           )}
         </div>
 
-        {/* ============ LOKU CARD 2 — Quick Check-In Sidebar ============ */}
+        {/* ===== CARD 2 — QUICK CHECK-IN SIDEBAR ===== */}
         <div
           className="space-y-6"
           style={{ animation: 'dashRevealUp 0.6s cubic-bezier(0.22,1,0.36,1) 0.55s backwards' }}
@@ -622,6 +637,9 @@ function Dashboard() {
                 </p>
               )}
 
+              {/* Penalty preview: defaults to the standard LKR 5,000
+                  deposit so the settlement can be reasoned about here
+                  before moving to the full check-in flow. */}
               {checkInResult && (
                 <div
                   className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg overflow-hidden text-sm"
@@ -683,10 +701,7 @@ function Dashboard() {
         </div>
       </div>
 
-      {/* ================================================================
-          APPROVE / REJECT CONFIRMATION DIALOG (Screen #20)
-          ✅ createPortal → body level ekata yanawa → sidebar + header blur
-         ================================================================ */}
+      {/* ===== APPROVE / REJECT CONFIRMATION DIALOG (Screen #20) ===== */}
       {confirmAction && (
         <ModalOverlay onClose={() => setConfirmAction(null)}>
           <div
@@ -696,10 +711,10 @@ function Dashboard() {
             style={{ animation: 'dashPopIn 0.25s ease-out' }}
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Top green gradient strip (AdminBookings style) */}
+            {/* Green gradient strip (AdminBookings style) */}
             <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-transparent via-[#43B062] to-transparent opacity-70"></div>
 
-            {/* Close X — IconAction style */}
+            {/* Close button */}
             <div className="absolute top-4 right-4">
               <IconAction
                 title="Close"
@@ -710,7 +725,7 @@ function Dashboard() {
               </IconAction>
             </div>
 
-            {/* Cursive header pairing (small label + serif + script) */}
+            {/* Small-caps label + serif + script header pairing */}
             <div className="flex items-center gap-3 mb-1 mt-2">
               <div className="h-[1px] w-6 bg-[#43B062]/40"></div>
               <span className="text-gray-500 text-[10px] font-semibold tracking-[0.25em] uppercase">
@@ -773,10 +788,7 @@ function Dashboard() {
         </ModalOverlay>
       )}
 
-      {/* ================================================================
-          GENERATE CONTRACT POPUP (Screen #18)
-          ✅ createPortal → body level ekata yanawa → sidebar + header blur
-         ================================================================ */}
+      {/* ===== GENERATE CONTRACT POPUP (Screen #18) ===== */}
       {isModalOpen && selectedBooking && (
         <ModalOverlay onClose={() => setIsModalOpen(false)}>
           <div
@@ -786,10 +798,10 @@ function Dashboard() {
             style={{ animation: 'dashPopIn 0.25s ease-out' }}
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Top green gradient strip */}
+            {/* Green gradient strip */}
             <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-transparent via-[#43B062] to-transparent opacity-70"></div>
 
-            {/* Close X — IconAction style */}
+            {/* Close button */}
             <div className="absolute top-4 right-4">
               <IconAction
                 title="Close"
@@ -800,7 +812,7 @@ function Dashboard() {
               </IconAction>
             </div>
 
-            {/* Cursive header pairing: "Generate" + script "Rental Contract" */}
+            {/* Header pairing: serif "Generate Rental" + script "Contract" */}
             <div className="flex items-center gap-3 mb-1 mt-2">
               <div className="h-[1px] w-6 bg-[#43B062]/40"></div>
               <span className="text-gray-500 text-[10px] font-semibold tracking-[0.25em] uppercase">
@@ -820,7 +832,7 @@ function Dashboard() {
               for <span className="text-white font-semibold">{selectedBooking.customerId?.name}</span>
             </p>
 
-            {/* Modal body rows — AdminBookings details-card style */}
+            {/* Booking details rows */}
             <div className="bg-[#131313] border border-[#2a2a2a] rounded-lg p-4 my-2 text-sm space-y-1">
               {[
                 ['Booking ID', selectedBooking.bookingId],
@@ -838,7 +850,7 @@ function Dashboard() {
                 </div>
               ))}
 
-              {/* Total fee highlight (green glow) */}
+              {/* Total fee highlight */}
               <div className="flex justify-between pt-3 mt-2 border-t border-[#2a2a2a]">
                 <span className="text-gray-300 font-bold">Total Fee</span>
                 <span className="text-[#43B062] font-bold text-lg drop-shadow-[0_0_8px_rgba(67,176,98,0.4)]">
@@ -847,7 +859,6 @@ function Dashboard() {
               </div>
             </div>
 
-            {/* Footer action — BigActionButton */}
             <div className="mt-6">
               <BigActionButton
                 onClick={handleDownloadPDF}

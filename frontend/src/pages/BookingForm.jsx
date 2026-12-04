@@ -36,21 +36,20 @@ const imageMap = {
 const DEFAULT_IMAGE = 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?q=80&w=1000&auto=format&fit=crop';
 const API_URL = 'http://localhost:5000/api';
 
-/* =====================================================================
-   ✅ MY BOOKINGS PAGE PATH — App.jsx router එකේ My Bookings (TrackBooking)
-   page එක mount වෙන path එක: /track
-   ===================================================================== */
+// ===== ROUTE CONFIG =====
+
+// Route of the My Bookings / Track Booking page used by the success overlay.
 const MY_BOOKINGS_PATH = '/track';
 
-/* =====================================================================
-   IMAGE HELPER — Booking page එකේ පෙන්නන image එකම popup එකේ පෙන්නන්න
-   (imageUrl → imageMap → DEFAULT) — තැන් දෙකේම same logic
-   ===================================================================== */
+// ===== IMAGE HELPER =====
+
+// Resolves the image shown for an item. Same source logic is used on the
+// details page and in the success overlay so both views stay consistent.
 const getMainImage = (eq) => eq?.imageUrl || imageMap[eq?.name] || DEFAULT_IMAGE;
 
-/* =====================================================================
-   GLOBAL KEYFRAMES (success popup + toast fix + reveal animation)
-   ===================================================================== */
+// ===== GLOBAL KEYFRAMES =====
+// Injects shared keyframes for the success overlay, toast stacking fix, and
+// scroll reveal animations. Guarded so the style tag is only added once.
 if (typeof document !== 'undefined' && !document.getElementById('tp-booking-anim-styles')) {
   const style = document.createElement('style');
   style.id = 'tp-booking-anim-styles';
@@ -76,7 +75,7 @@ if (typeof document !== 'undefined' && !document.getElementById('tp-booking-anim
       0%, 100% { box-shadow: 0 0 0 0 rgba(67,176,98,0.35); }
       50%      { box-shadow: 0 0 24px 6px rgba(67,176,98,0.25); }
     }
-    /* Toast එක success overlay එකට වඩා උස්සනවා — blur නොවී මතින් පේනවා */
+    /* Keep toasts above the success overlay so they are not hidden by the blur. */
     .toast-fix { z-index: 9999999 !important; }
     .toast-fix > div { z-index: 9999999 !important; }
 
@@ -95,7 +94,7 @@ if (typeof document !== 'undefined' && !document.getElementById('tp-booking-anim
     .reveal.delay-100 { transition-delay: 0.1s; }
     .reveal.delay-200 { transition-delay: 0.2s; }
     .reveal.delay-300 { transition-delay: 0.3s; }
-    /* Image එකට dedicated zoom-in reveal */
+    /* Dedicated zoom-in reveal for the product image block. */
     .reveal-img {
       opacity: 0;
       transform: translateY(30px) scale(0.96);
@@ -111,9 +110,9 @@ if (typeof document !== 'undefined' && !document.getElementById('tp-booking-anim
   document.head.appendChild(style);
 }
 
-/* =====================================================================
-   LOCAL ACTION BUTTON (NeonButton replacement — self-contained)
-   ===================================================================== */
+// ===== ACTION BUTTON =====
+// Self-contained replacement for the shared NeonButton: adds a hover shine
+// sweep, click ripples, and consistent neon-green hover/press transitions.
 function ActionButton({ children, onClick, type = 'button', disabled = false, full = false, className = '', ...props }) {
   const [ripples, setRipples] = useState([]);
 
@@ -127,6 +126,8 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
     'hover:shadow-[0_12px_28px_-8px_rgba(67,176,98,0.65),0_0_0_1px_rgba(67,176,98,0.4)] ' +
     'disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:scale-100';
 
+  // Spawns a click ripple centered on the pointer position, then removes it
+  // after the animation finishes.
   const handleClick = (e) => {
     if (disabled) return;
     const rect = e.currentTarget.getBoundingClientRect();
@@ -161,13 +162,13 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
   );
 }
 
-/* =====================================================================
-   SUCCESS OVERLAY (fullscreen fixed popup — portaled to <body>)
-   ✅ Light background dim + soft blur (toast එකට උඩින් පේනවා)
-   ✅ Booking page එකේ පෙන්නන same equipment photo + check badge
-   ===================================================================== */
+// ===== SUCCESS OVERLAY =====
+// Fullscreen confirmation popup portaled to <body>. Shows the same equipment
+// photo as the booking page, a booking summary, and navigation actions.
+// Light dimming plus blur keeps focus on the dialog. Acts as a modal dialog
+// with aria attributes. Action buttons route to My Bookings or back to catalog.
 function BookingSuccessOverlay({ data, imageUrl, onMyBookings, onRentMore }) {
-  // "Rent More Gear" — hover/click effect එකක් එක්ක secondary button
+  // Secondary "Rent More Gear" button with its own hover and ripple handling.
   const [rentRipples, setRentRipples] = useState([]);
   const rentBtnCls =
     'relative overflow-hidden group/rent bg-transparent text-white border border-[#2a2a2a] font-medium ' +
@@ -204,7 +205,9 @@ function BookingSuccessOverlay({ data, imageUrl, onMyBookings, onRentMore }) {
         className="max-w-lg w-full bg-[#131313] border border-[#43B062]/40 rounded-2xl p-7 md:p-10 text-center shadow-2xl shadow-black/60 max-h-[92vh] overflow-y-auto"
         style={{ animation: 'tpFadeUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both' }}
       >
-        {/* ---------- Instrument Photo (booking page එකේ පෙන්නන image එකම) ---------- */}
+        {/* ===== EQUIPMENT PHOTO ===== */}
+        {/* Round photo badge with a delayed glow pulse; the green check pops
+            in overlapping the edge to signal confirmation. */}
         <div
           className="relative w-28 h-28 mx-auto mb-6"
           style={{ animation: 'tpPopIn 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) 0.15s both' }}
@@ -220,7 +223,7 @@ function BookingSuccessOverlay({ data, imageUrl, onMyBookings, onRentMore }) {
               onError={(e) => { e.currentTarget.src = DEFAULT_IMAGE; }}
             />
           </div>
-          {/* Check badge — photo එකට overlap වෙලා pop වෙනවා */}
+          {/* Check badge overlapping the photo */}
           <div
             className="absolute -bottom-1 -right-1 w-11 h-11 rounded-full bg-[#43B062] flex items-center justify-center border-4 border-[#131313] shadow-lg"
             style={{ animation: 'tpPopIn 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) 0.5s both' }}
@@ -229,7 +232,7 @@ function BookingSuccessOverlay({ data, imageUrl, onMyBookings, onRentMore }) {
           </div>
         </div>
 
-        {/* ---------- Title (fade-down) ---------- */}
+        {/* ===== TITLE ===== */}
         <h2
           className="text-2xl md:text-3xl font-serif font-normal text-white mb-2"
           style={{ animation: 'tpFadeDown 0.5s ease-out 0.55s both' }}
@@ -243,7 +246,7 @@ function BookingSuccessOverlay({ data, imageUrl, onMyBookings, onRentMore }) {
           Your request has been sent to the proprietor for approval. You'll be notified once it's confirmed.
         </p>
 
-        {/* ---------- Summary Card (fade-up) ---------- */}
+        {/* ===== SUMMARY CARD ===== */}
         <div
           className="bg-[#0f0f0f] border border-[#2a2a2a] rounded-xl p-5 text-left space-y-3.5 mb-7"
           style={{ animation: 'tpFadeUp 0.5s ease-out 0.75s both' }}
@@ -266,17 +269,17 @@ function BookingSuccessOverlay({ data, imageUrl, onMyBookings, onRentMore }) {
           </div>
         </div>
 
-        {/* ---------- Buttons (fade-up, last) ---------- */}
+        {/* ===== ACTIONS ===== */}
         <div
           className="flex flex-col sm:flex-row gap-3 justify-center"
           style={{ animation: 'tpFadeUp 0.5s ease-out 0.9s both' }}
         >
-          {/* ✅ My Bookings page එකට කෙලින්ම යනවා (MY_BOOKINGS_PATH → /track) */}
+          {/* Navigates to the My Bookings page (MY_BOOKINGS_PATH -> /track) */}
           <ActionButton onClick={onMyBookings}>
             View My Bookings <FiArrowRight size={16} />
           </ActionButton>
 
-          {/* Rent More Gear — hover lift + press + ripple effect එක්ක */}
+          {/* "Rent More Gear" with hover lift, press feedback, and ripples */}
           <button onClick={handleRentClick} className={rentBtnCls}>
             {/* Hover shine sweep */}
             <span className="absolute inset-0 pointer-events-none">
@@ -299,6 +302,11 @@ function BookingSuccessOverlay({ data, imageUrl, onMyBookings, onRentMore }) {
   );
 }
 
+// ===== BOOKING FORM PAGE =====
+// Lets a customer reserve a catalog item: pre-fills dates/equipment from the
+// details page (via router state) or fetches equipment by URL param, validates
+// dates, computes the total fee with deposit, and posts the booking to the API.
+// A fullscreen success overlay is shown after a successful submission.
 function BookingForm() {
   const navigate = useNavigate();
   const { id } = useParams();
@@ -306,6 +314,7 @@ function BookingForm() {
   const { user } = useAuth();
   const { showToast } = useContext(ToastContext);
 
+  // Dates and equipment may arrive via router state from the details page.
   const { startDate: passedStartDate, endDate: passedEndDate, equipment: passedEquipment } = location.state || {};
 
   const [formData, setFormData] = useState({
@@ -326,17 +335,16 @@ function BookingForm() {
   const [activeModal, setActiveModal] = useState(null);
   const [bookingSuccess, setBookingSuccess] = useState(null);
 
-  /* =====================================================================
-     ✅ Scroll Reset — page mount වෙද්දීම උඩට scroll කරනවා
-     (ItemDetails එකෙන් navigate වෙද්දී scroll position එක carry
-     වෙනවා. ඒ නිසා .reveal elements viewport එකෙන් උඩින් pass
-     වෙලා තියෙන නිසා IntersectionObserver trigger වෙන්නේ නෑ.)
-     ===================================================================== */
+  // Scroll reset on entry: navigating here may carry over the previous page's
+  // scroll position. If the page loads already scrolled, reveal elements above
+  // the viewport never intersect, so we always start from the top.
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [id, location.state]);
 
-  // ---------- Equipment Fetch ----------
+  // ===== EQUIPMENT FETCH =====
+  // Fetches the selected item when arriving by URL param without router
+  // state. Skips fetches for already loaded items or invalid mongo IDs.
   useEffect(() => {
     const fetchEquipment = async () => {
       if (!formData.equipmentId) return;
@@ -358,7 +366,9 @@ function BookingForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formData.equipmentId]);
 
-  // ---------- Price / Date Validation ----------
+  // ===== PRICE & DATE VALIDATION =====
+  // Rejects past start dates and end dates before start dates, then computes
+  // rental days, daily rate subtotal, and total including security deposit.
   useEffect(() => {
     let newErrors = {};
     const today = new Date();
@@ -375,6 +385,7 @@ function BookingForm() {
     setErrors(newErrors);
 
     if (formData.startDate && formData.endDate && equipment && Object.keys(newErrors).length === 0) {
+      // Inclusive length, minimum one day.
       const calculatedDays = Math.ceil(Math.abs(new Date(formData.endDate) - new Date(formData.startDate)) / (1000 * 60 * 60 * 24)) || 1;
       const deposit = equipment.securityDeposit || 5000;
       setDays(calculatedDays);
@@ -385,7 +396,10 @@ function BookingForm() {
     }
   }, [formData.startDate, formData.endDate, equipment]);
 
-  // ---------- Reveal Animations (IntersectionObserver) ----------
+  // ===== REVEAL ANIMATIONS =====
+  // Activates scroll-reveal transitions via IntersectionObserver. Elements
+  // already above the viewport on entry are activated immediately as a safety
+  // net, in case the scroll reset did not take effect.
   useEffect(() => {
     const elements = document.querySelectorAll('.reveal, .reveal-img');
 
@@ -397,9 +411,7 @@ function BookingForm() {
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
-          // ✅ Safety net: viewport එකෙන් pass වෙලා තියෙන (උඩින් ඉන්න)
-          // elements වලටත් active කරනවා — scroll reset එක fail වුනත්
-          // animation hide වෙලා ඉන්නේ නෑ
+          // Activate elements that are visible, or already scrolled past above.
           if (entry.isIntersecting || entry.boundingClientRect.top < 0) {
             entry.target.classList.add('active');
           }
@@ -412,7 +424,9 @@ function BookingForm() {
     return () => observer.disconnect();
   }, [pageLoading, equipment, bookingSuccess]);
 
-  // ---------- Scroll Lock: success overlay open වෙලා තියෙද්දී background scroll කරන්නේ නෑ ----------
+  // ===== SCROLL LOCK =====
+  // Prevents background scrolling while the success overlay is open.
+  // Restores the previous overflow state when the overlay unmounts.
   useEffect(() => {
     if (bookingSuccess) {
       document.body.style.overflow = 'hidden';
@@ -424,6 +438,10 @@ function BookingForm() {
 
   const handleChange = (e) => setFormData({ ...formData, [e.target.name]: e.target.value });
 
+  // ===== SUBMIT =====
+  // Client-side checks (terms accepted, logged in, dates present), then posts
+  // the booking. On success opens the confirmation overlay and resets scroll;
+  // on failure surfaces the backend error (e.g. double-booking) via toast.
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!agreeTerms) {
@@ -454,9 +472,9 @@ function BookingForm() {
         amount: totalFee,
       });
       showToast('success', 'Booking Requested!', 'Please wait for the proprietor approval.');
-      window.scrollTo(0, 0); // ✅ popup එකට යනකොට page එක උඩට scroll කරන්න
+      window.scrollTo(0, 0);
     } catch (error) {
-      // Double booking error handled gracefully
+      // Double-booking and other backend validation errors arrive via message.
       const errorMsg = error.response?.data?.message || 'Booking failed. Please try again.';
       showToast('error', 'Booking Failed', errorMsg);
     } finally {
@@ -464,9 +482,10 @@ function BookingForm() {
     }
   };
 
+  // Min date for inputs: today, ISO string.
   const todayStr = new Date().toISOString().split('T')[0];
 
-  /* ---------- Full page loading state → shared <Loader /> ---------- */
+  /* Full page loading state handled by the shared Loader component. */
   if (pageLoading) {
     return (
       <div className="min-h-screen bg-[#0f0f0f] text-white font-sans flex flex-col">
@@ -479,6 +498,7 @@ function BookingForm() {
     );
   }
 
+  /* Shown when the item cannot be resolved via param or state. */
   if (!equipment) {
     return (
       <div className="min-h-screen bg-[#0f0f0f] text-white font-sans flex flex-col">
@@ -496,6 +516,8 @@ function BookingForm() {
     );
   }
 
+  // ===== MODAL CONTENT =====
+  // Data-driven modal definitions rendered in the shared modal shell below.
   const modalData = {
     terms: {
       title: 'Terms & Conditions',
@@ -540,7 +562,7 @@ function BookingForm() {
 
       <div className="pt-32 pb-24 w-full px-6 sm:px-10 lg:px-16 xl:px-20 flex-grow">
 
-        {/* ---------- Header ---------- */}
+        {/* ===== HEADER ===== */}
         <div className="mb-12 reveal">
           <div className="flex items-center gap-4 mb-4">
             <div className="h-[1px] w-8 bg-gray-600"></div>
@@ -562,23 +584,17 @@ function BookingForm() {
           </p>
         </div>
 
-        {/* ---------- Booking Form (success එකක් නැත්නම් විතරයි mount වෙන්නේ) ---------- */}
+        {/* ===== BOOKING FORM ===== */}
+        {/* Hidden while the success overlay is open so the form is not shown behind it. */}
         {!bookingSuccess && (
           <div className="grid grid-cols-1 lg:grid-cols-5 gap-10">
 
-            {/* ---------- Equipment Summary (2/5) — ✅ reveal animation added from image section onwards ---------- */}
+            {/* ===== EQUIPMENT SUMMARY ===== */}
+            {/* Sticky card on desktop; the image keeps its natural aspect ratio
+                instead of a fixed crop, so portrait photos are never cut off.
+                A max-height prevents very tall images from dominating the card. */}
             <div className="lg:col-span-2 reveal-img">
               <div className="bg-[#131313] border border-[#2a2a2a] rounded-2xl overflow-hidden sticky top-28">
-                {/* =====================================================================
-                    ✅ Image crop problem fixed
-                    කලින්: aspect-[4/3] + object-cover → portrait photos
-                    (bass guitar වගේ) උඩ යට crop වෙලා content එක galwelaට
-                    වගේ පේනවා.
-                    දැන්: fixed aspect ratio එක අයින් කරලා image එක
-                    natural ratio එකෙන් render වෙනවා — සම්පූර්ණ image
-                    එකම පේනවා. max-height එකක් දාලා ලොකු පින්තූර
-                    card එක dominate කරන එක prevent කරනවා.
-                    ===================================================================== */}
                 <div className="relative bg-[#1a1a1a] overflow-hidden flex items-center justify-center max-h-[420px]">
                   <img
                     src={getMainImage(equipment)}
@@ -622,11 +638,12 @@ function BookingForm() {
               </div>
             </div>
 
-            {/* ---------- Booking Form (3/5) ---------- */}
+            {/* ===== FORM PANEL ===== */}
             <div className="lg:col-span-3 bg-[#131313] border border-[#2a2a2a] rounded-2xl p-6 md:p-8 reveal delay-100">
               <form onSubmit={handleSubmit} className="space-y-6">
 
-                {/* Renter info */}
+                {/* ===== RENTER INFO ===== */}
+                {/* Read-only fields prefilled from the authenticated user. */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs text-gray-400 mb-1.5 tracking-wide">
@@ -652,7 +669,8 @@ function BookingForm() {
                   </div>
                 </div>
 
-                {/* Dates */}
+                {/* ===== DATE PICKERS ===== */}
+                {/* End date min bound follows the chosen start date; errors show inline. */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs text-gray-400 mb-1.5 tracking-wide">
@@ -694,7 +712,7 @@ function BookingForm() {
                   </div>
                 </div>
 
-                {/* Notes */}
+                {/* ===== NOTES ===== */}
                 <div>
                   <label className="block text-xs text-gray-400 mb-1.5 tracking-wide">Notes (optional)</label>
                   <textarea
@@ -707,7 +725,8 @@ function BookingForm() {
                   />
                 </div>
 
-                {/* Price Summary */}
+                {/* ===== PRICE SUMMARY ===== */}
+                {/* Rendered only once both dates are valid; line items mirror the backend total. */}
                 {days > 0 && (
                   <div className="bg-[#0a0a0a] border border-[#2a2a2a] rounded-xl p-5 space-y-3">
                     <div className="flex justify-between text-sm">
@@ -725,7 +744,7 @@ function BookingForm() {
                   </div>
                 )}
 
-                {/* Terms checkbox */}
+                {/* ===== TERMS CHECKBOX ===== */}
                 <label className="flex items-start gap-3 cursor-pointer group">
                   <input
                     type="checkbox"
@@ -741,7 +760,7 @@ function BookingForm() {
                   </span>
                 </label>
 
-                {/* Submit → ActionButton with built-in loading spinner */}
+                {/* Submit via ActionButton, which doubles as the loading state. */}
                 <ActionButton type="submit" disabled={loading} className="py-3 text-base w-full sm:w-auto">
                   {loading ? (
                     <>
@@ -759,17 +778,20 @@ function BookingForm() {
         )}
       </div>
 
-      {/* ---------- Success Popup (booking page image එකම + toast උඩින් clear පේනවා) ---------- */}
+      {/* ===== SUCCESS POPUP ===== */}
+      {/* Portaled overlay reusing the booking page's equipment image. */}
       {bookingSuccess && (
         <BookingSuccessOverlay
           data={bookingSuccess}
           imageUrl={getMainImage(equipment)}
-          onMyBookings={() => navigate(MY_BOOKINGS_PATH)}   /* ✅ /track → TrackBooking page එකට */
+          onMyBookings={() => navigate(MY_BOOKINGS_PATH)}
           onRentMore={() => navigate('/catalog')}
         />
       )}
 
-      {/* ---------- Modals ---------- */}
+      {/* ===== MODAL SHELL ===== */}
+      {/* Single shared modal container for terms, privacy, and contact content.
+          Clicking the backdrop closes; content clicks are isolated with stopPropagation. */}
       {activeModal && (
         <div
           className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"

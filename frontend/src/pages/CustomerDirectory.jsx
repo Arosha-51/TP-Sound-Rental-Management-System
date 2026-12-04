@@ -1,28 +1,28 @@
 /* =====================================================================
    CUSTOMER DIRECTORY PAGE (Screen #16)
    File: frontend/src/pages/AdminCustomers.jsx
-   ✅ API: GET /api/customers + GET /api/bookings
-   ✅ STYLE: Settings / Dashboard premium chemistry matched
-   ✅ v3 LAYOUT CHANGE (per client request):
-     - ❌ Right-side History Panel REMOVED (no more side-by-side split
-       that blocked page scroll).
-     - ✅ Selected customer details + "Past Rentals" appear BELOW the
-       customer table as a FULL-WIDTH section.
-     - ✅ Only the rentals list inside that section scrolls internally.
-     - ✅ Clicking a rental card opens the premium BookingDetailModal.
-   ✅ v4 → v5 Z-INDEX / STACKING CONTEXT FIX (FINAL):
-     - ❌ Problem (v4): Even with z-[9999], the Admin Sidebar still
-       stayed sharp & on top of the modal. Root cause: the modal was
-       rendered INSIDE the admin layout container. Because the sidebar
-       lives in a separate/fixed stacking context (or the layout has
-       transform/filter creating one), ANY z-index inside that subtree
-       can never escape it. z-index fighting is un-winnable there.
-     - ✅ Fix (v5): Both modals (BookingDetailModal + AddCustomerModal)
-       are now rendered via React PORTAL (createPortal) directly into
-       document.body — OUTSIDE the admin layout subtree entirely.
-       + Combined with z-[99999] and an isolated stacking context
-       (isolation: isolate), the backdrop-blur now uniformly covers
-       the ENTIRE viewport, including the sidebar. Guaranteed.
+
+   API: GET /api/customers + GET /api/bookings
+   Style: matches the Dashboard / Settings premium theme.
+
+   Layout notes (v3, per client request):
+   - The right-side history panel was removed entirely.
+   - Selected customer details and their past rentals now render as a
+     full-width section BELOW the customer table.
+   - Only the rentals list inside that section scrolls internally;
+     the page itself scrolls normally.
+
+   Modal stacking fix (v5, final):
+   - Problem: even with a high z-index, the admin sidebar stayed sharp
+     and visible above the modal. The modal was rendered inside the
+     admin layout subtree, and because the sidebar lives in a separate
+     fixed stacking context (or the layout creates one via
+     transform/filter), no z-index inside that subtree can ever beat it.
+   - Fix: both modals (BookingDetailModal + AddCustomerModal) render
+     through a React portal directly into document.body, outside the
+     layout subtree, combined with a very high z-index and
+     isolation: isolate. The backdrop-blur now uniformly covers the
+     entire viewport, including the sidebar.
    ===================================================================== */
 
 import { useState, useEffect, useContext, useMemo, useRef } from 'react';
@@ -33,12 +33,18 @@ import {
   FiPhone, FiDownload, FiMusic, FiRefreshCw, FiAlertTriangle,
   FiUserCheck, FiChevronDown, FiEye, FiPackage,
 } from 'react-icons/fi';
-// ✅ DEFAULT import + safe guard
+// Default export; guarded usage keeps the page working if the provider is absent
 import ToastContext from '../context/ToastContext';
 
 const BASE_URL = 'http://localhost:5000/api';
 
-/* ---------- AUTH HEADER ---------- */
+// ===== AUTH HEADER =====
+
+/*
+ * Builds the Authorization header from whichever token key is present.
+ * Returning an empty object when unauthenticated keeps requests valid
+ * (plain fetch without the header) instead of sending "Bearer undefined".
+ */
 const getAuthHeaders = () => {
   const token =
     localStorage.getItem('token') ||
@@ -48,24 +54,23 @@ const getAuthHeaders = () => {
 };
 
 /* =====================================================================
-   🆕 PORTAL WRAPPER — the core of the v5 fix.
-   Renders children into document.body. This LIFTS the modal out of
-   the admin layout's stacking context, so no sidebar (no matter what
-   z-index or fixed positioning it uses) can render above it.
-   Also sets isolation:isolate so the modal's own stacking context is
-   self-contained and bulletproof.
+   PORTAL WRAPPER — core of the v5 stacking fix.
+   Renders children into document.body, lifting the modal out of the
+   admin layout's stacking context. No sidebar z-index can compete once
+   the modal lives at body level.
+   isolation: isolate keeps the modal's own stacking self-contained.
    ===================================================================== */
 function PortalOverlay({ children }) {
   if (typeof document === 'undefined') return null;
   return createPortal(
     <div
       className="cp-portal-fixed"
-      // React inline style: guaranteed above ANY sidebar z-index
+      // Fixed, above any typical sidebar z-index
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 99999,          // far above any typical sidebar (z-40/z-50/z-999)
-        isolation: 'isolate',   // self-contained stacking context
+        zIndex: 99999,
+        isolation: 'isolate',
       }}
     >
       {children}
@@ -74,9 +79,11 @@ function PortalOverlay({ children }) {
   );
 }
 
-/* =====================================================================
-   LOCAL KEYFRAMES
-   ===================================================================== */
+// ===== LOCAL KEYFRAMES =====
+
+/* Inline stylesheet for this page: animations, internal scrolling,
+   button icon spin states, and portal overlay resets. Keeping it here
+   scopes the styles without a global CSS file. */
 function DirectoryStyles() {
   return (
     <style>{`
@@ -117,7 +124,7 @@ function DirectoryStyles() {
         to { transform: rotate(360deg); }
       }
 
-      /* ⭐ HISTORY SECTION EXPAND / COLLAPSE (below the table now) */
+      /* History section expand / collapse (renders below the table). */
       @keyframes cdSectionCollapse {
         0%   { opacity: 1; transform: translateY(0) scale(1); max-height: 1600px; }
         40%  { opacity: 0; transform: translateY(14px) scale(0.97); }
@@ -130,7 +137,7 @@ function DirectoryStyles() {
       .cddir-hist-expanding  { animation: cdSectionExpand 0.5s cubic-bezier(0.22,1,0.36,1); transform-origin: top center; }
       .cddir-hist-collapsing { animation: cdSectionCollapse 0.38s cubic-bezier(0.4,0,1,1) forwards; overflow: hidden; pointer-events: none; }
 
-      /* ⭐ INTERNAL SCROLL ONLY */
+      /* Rentals list scrolls internally only; page scroll stays untouched. */
       .cddir-scroll-y {
         overflow-y: auto;
         overscroll-behavior: contain;
@@ -144,7 +151,7 @@ function DirectoryStyles() {
       }
       .cddir-scroll-y::-webkit-scrollbar-thumb:hover { background: rgba(67,176,98,0.5); }
 
-      /* ⭐ BUTTON ICON SPIN RULES */
+      /* Button icon spin states: one-shot on interaction, loop while busy. */
       .cdbtn-content svg { display: inline-block; }
       .cdbtn-content.spinning svg {
         animation: cdIconSpinOnce 0.6s cubic-bezier(0.4, 0, 0.2, 1);
@@ -153,18 +160,19 @@ function DirectoryStyles() {
         animation: cdIconSpinOnce 0.8s linear infinite;
       }
 
-      /* ⭐ PORTAL OVERLAY — lives at document.body top level.
-         No margins/padding inherited from admin layout containers. */
+      /* Portal overlay sits at document.body level; reset any inherited
+         margins/padding from admin layout containers. */
       .cp-portal-fixed { margin: 0; padding: 0; }
     `}</style>
   );
 }
 
 /* =====================================================================
-   ACTION BUTTON (unchanged premium chemistry)
-   ✅ v5 FIX: added e.stopPropagation() — click events bubble to body,
-      and portal modals sit at body level, so we prevent anything
-      listening at document level from firing on button clicks.
+   ACTION BUTTON — premium button with ripple + icon spin feedback.
+   Clicking spawns a ripple from the cursor position and re-keys the
+   content span to replay the icon spin animation. stopPropagation is
+   important here: portal modals live at body level, so button clicks
+   must not reach document-level listeners.
    ===================================================================== */
 function ActionButton({
   children, onClick, type = 'button', disabled = false,
@@ -230,6 +238,7 @@ function ActionButton({
       className={`${base} ${variants[variant]} ${full ? 'w-full' : ''} ${className}`}
       {...props}
     >
+      {/* Sweep highlight on hover */}
       <span className="absolute inset-0 pointer-events-none">
         <span className="absolute top-0 left-0 h-full w-1/2 -translate-x-[150%] bg-gradient-to-r from-transparent via-white/25 to-transparent skew-x-[-20deg] transition-transform duration-700 ease-out group-hover/btn:translate-x-[350%]"></span>
       </span>
@@ -246,6 +255,7 @@ function ActionButton({
           }}
         ></span>
       ))}
+      {/* Re-keyed on every click so the spin animation replays */}
       <span key={spinCount} className={contentClass}>
         {children}
       </span>
@@ -254,7 +264,9 @@ function ActionButton({
 }
 
 /* =====================================================================
-   ICON ACTION — small square icon button
+   ICON ACTION — small square icon button used for close/secondary acts.
+   stopPropagation prevents the click from bubbling to row or backdrop
+   handlers when used inside clickable containers.
    ===================================================================== */
 function IconAction({ children, onClick, tone = 'green', title, disabled = false, className = '' }) {
   return (
@@ -282,9 +294,10 @@ function IconAction({ children, onClick, tone = 'green', title, disabled = false
   );
 }
 
-/* =====================================================================
-   BOOKING STATUS BADGE
-   ===================================================================== */
+// ===== BOOKING STATUS BADGE =====
+
+/* Maps each booking status to a color set (dot, text, background, glow).
+   Unknown statuses fall back to the neutral "Completed" styling. */
 const BOOKING_STATUS_META = {
   Pending:   { dot: 'bg-amber-400', text: 'text-amber-400', bg: 'bg-amber-400/10 border-amber-400/30',  glow: 'shadow-[0_0_10px_-2px_rgba(251,191,36,0.35)]' },
   Approved:  { dot: 'bg-[#43B062]', text: 'text-[#43B062]', bg: 'bg-[#43B062]/10 border-[#43B062]/30',  glow: 'shadow-[0_0_10px_-2px_rgba(67,176,98,0.45)]' },
@@ -300,6 +313,7 @@ function BookingStatusBadge({ status }) {
       className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full border ${meta.bg} ${meta.text} ${meta.glow}`}
       style={{ animation: 'cdPopIn 0.35s ease-out' }}
     >
+      {/* Blinking dot signals a "live" status */}
       <span
         className={`w-1.5 h-1.5 rounded-full ${meta.dot}`}
         style={{ animation: 'cdBlink 2s ease-in-out infinite' }}
@@ -310,7 +324,8 @@ function BookingStatusBadge({ status }) {
 }
 
 /* =====================================================================
-   CUSTOMER STATUS BADGE (directory row status)
+   CUSTOMER STATUS BADGE — directory row-level status derived from
+   booking history (Active / Overdue / Inactive).
    ===================================================================== */
 function StatusBadge({ status }) {
   const config = {
@@ -331,14 +346,16 @@ function StatusBadge({ status }) {
 }
 
 /* =====================================================================
-   BOOKING DETAIL MODAL — Booking Management (#14) premium chemistry
-   ✅ v5 FIX: RENDERED VIA PORTAL to document.body (outside the entire
-      admin layout subtree). This guarantees the backdrop-blur covers
-      the sidebar — z-index battles are impossible to lose now.
+   BOOKING DETAIL MODAL — shares the Booking Management (#14) premium
+   styling. Rendered through the body-level portal so its backdrop-
+   blur always covers the sidebar. Shows full booking info, a Check-Out
+   action for Approved bookings, and contract PDF download.
    ===================================================================== */
 function BookingDetailModal({ booking, customerIdRef, onClose, onDownload, onCheckOut, downloadingId, checkingOutId }) {
   if (!booking) return null;
 
+  // Split the bookingId so the prefix renders in serif and the numeric
+  // part renders in the accent cursive style.
   const idParts = (booking.bookingId || 'TP-Details').split('-');
 
   return (
@@ -346,6 +363,7 @@ function BookingDetailModal({ booking, customerIdRef, onClose, onDownload, onChe
       <div
         className="fixed inset-0 bg-black/80 backdrop-blur-md flex justify-center items-center p-4"
         style={{ animation: 'cdFadeIn 0.2s ease-out' }}
+        // Block accidental closure while an async action is in flight
         onClick={() => !checkingOutId && !downloadingId && onClose()}
       >
         <div
@@ -388,6 +406,8 @@ function BookingDetailModal({ booking, customerIdRef, onClose, onDownload, onChe
 
           {/* Body rows */}
           <div className="bg-[#131313] border border-[#2a2a2a] rounded-lg p-4 my-5 text-sm space-y-1">
+            {/* customerIdRef carries fresher customer fields when the row
+                was selected from a populated customers fetch */}
             {[
               ['Customer Name', customerIdRef?.name || booking.customerId?.name || 'N/A'],
               ['Phone', customerIdRef?.phone || booking.customerId?.phone || booking.customerId?.contactNumber || 'N/A'],
@@ -466,8 +486,10 @@ function BookingDetailModal({ booking, customerIdRef, onClose, onDownload, onChe
 }
 
 /* =====================================================================
-   ADD CUSTOMER MODAL — unchanged premium chemistry
-   ✅ v5 FIX: RENDERED VIA PORTAL (same guaranteed-above-sidebar fix).
+   ADD CUSTOMER MODAL — manual walk-in customer registration.
+   Renders through the body-level portal (same stacking fix as above).
+   Validates required fields client-side, POSTs to /api/customers, and
+   surfaces backend/auth errors via toast notifications.
    ===================================================================== */
 function AddCustomerModal({ onClose, onSaved }) {
   const [form, setForm] = useState({ name: '', email: '', phone: '', nic: '' });
@@ -632,7 +654,10 @@ function AddCustomerModal({ onClose, onSaved }) {
 }
 
 /* =====================================================================
-   CUSTOMER HISTORY SECTION — FULL-WIDTH section BELOW the table.
+   CUSTOMER HISTORY SECTION — full-width panel below the table.
+   Shows the selected customer's identity plus their past rentals in an
+   internally-scrolling list. Collapsing/expanding animations are driven
+   by parent state. Clicking a rental opens the booking detail modal.
    ===================================================================== */
 function CustomerHistorySection({
   customer, history, onClose, onDownload, onOpenBooking,
@@ -653,11 +678,12 @@ function CustomerHistorySection({
       {/* Top green gradient strip */}
       <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-[#43B062]/50 to-transparent"></div>
 
-      {/* ---------- Section Header + Customer Identity ---------- */}
+      {/* Section header with customer identity */}
       <div
         className="p-6 pb-5 flex flex-col sm:flex-row sm:items-center gap-4"
         style={{ animation: 'cdRevealUp 0.5s cubic-bezier(0.22,1,0.36,1) backwards' }}
       >
+        {/* Initials avatar */}
         <div
           className="w-14 h-14 rounded-full bg-gradient-to-br from-[#43B062]/25 to-[#43B062]/5 border border-[#43B062]/30 flex items-center justify-center shrink-0"
           style={{ animation: 'cdPopIn 0.4s ease-out 0.15s backwards' }}
@@ -712,7 +738,7 @@ function CustomerHistorySection({
         </div>
       </div>
 
-      {/* ---------- Past Rentals (scrolls internally ONLY) ---------- */}
+      {/* Past rentals list — the only part that scrolls internally */}
       <div className="px-6 pb-6">
         <p className="text-xs font-semibold text-gray-500 tracking-[0.15em] uppercase mb-4">
           Past Rentals <span className="text-gray-600 normal-case tracking-normal">(Click a rental to view booking details)</span>
@@ -738,7 +764,7 @@ function CustomerHistorySection({
                   <FiMusic className="text-[#43B062]" size={15} />
                 </div>
 
-                {/* Booking ID + Equipment */}
+                {/* Booking ID + equipment */}
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-baseline gap-x-2">
                     <span className="text-gray-500 font-serif text-sm">{(booking.bookingId || 'TP').split('-')[0]}</span>
@@ -788,6 +814,7 @@ function CustomerHistorySection({
             ))}
           </div>
         ) : (
+          /* Empty state */
           <div
             className="flex flex-col items-center justify-center py-12 text-gray-600"
             style={{ animation: 'cdFadeIn 0.4s ease-out' }}
@@ -809,6 +836,9 @@ function CustomerHistorySection({
 
 /* =====================================================================
    MAIN COMPONENT — Screen #16: Customer Directory
+   Fetches customers and bookings in parallel, derives per-customer
+   status/stats from booking history, and provides search + status
+   filtering, history download, and booking-level actions.
    ===================================================================== */
 const CustomerDirectory = () => {
   const [customers, setCustomers] = useState([]);
@@ -823,11 +853,11 @@ const CustomerDirectory = () => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [downloading, setDownloading] = useState(false);
 
-  /* history-section collapse/expand states */
+  /* History-section collapse/expand animation flags */
   const [histCollapsing, setHistCollapsing] = useState(false);
   const [histExpanding, setHistExpanding] = useState(false);
 
-  /* Booking detail modal + action states */
+  /* Booking detail modal + async action states */
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [bookingDownloadingId, setBookingDownloadingId] = useState(null);
   const [checkingOutId, setCheckingOutId] = useState(null);
@@ -841,7 +871,8 @@ const CustomerDirectory = () => {
     }
   };
 
-  /* Select customer → History section expands below the table */
+  /* Selecting a customer expands the history section below the table.
+     Switching between customers replays the expand animation. */
   const handleSelectCustomer = (cust) => {
     if (selectedCustomer?._id === cust._id) return;
 
@@ -856,7 +887,7 @@ const CustomerDirectory = () => {
     }
   };
 
-  /* Close → collapse animation first, then clear */
+  /* Close runs the collapse animation first, then clears state */
   const handleClosePanel = () => {
     setHistCollapsing(true);
     setTimeout(() => {
@@ -866,6 +897,10 @@ const CustomerDirectory = () => {
     }, 380);
   };
 
+  /* Fetches customers and bookings together via Promise.allSettled so a
+     failure on one endpoint still renders the other. If /customers is
+     unavailable, customers are derived from populated booking data as a
+     fallback so the directory (with history) still works. */
   const fetchData = async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
     setLoading(!isRefresh);
@@ -906,6 +941,8 @@ const CustomerDirectory = () => {
     }
   };
 
+  /* Fallback: build a customer list from the customerId fields embedded
+     in bookings when the dedicated customers endpoint is unavailable. */
   const deriveCustomersFromBookings = (bookingList) => {
     const map = new Map();
     bookingList.forEach((b) => {
@@ -929,7 +966,8 @@ const CustomerDirectory = () => {
     fetchData();
   }, []);
 
-  /* ⭐ ESC key closes modals (portal-safe: attached to document) */
+  /* ESC closes the topmost open modal; attached to document so it works
+     with the body-level portal modals */
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === 'Escape') {
@@ -941,6 +979,7 @@ const CustomerDirectory = () => {
     return () => document.removeEventListener('keydown', onKey);
   }, [selectedBooking, showAddModal]);
 
+  /* Close the filter dropdown on any outside click */
   useEffect(() => {
     const handler = (e) => {
       if (filterRef.current && !filterRef.current.contains(e.target)) setShowFilterMenu(false);
@@ -949,7 +988,11 @@ const CustomerDirectory = () => {
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
-  /* ---------------- Customer stats ---------------- */
+  // ===== CUSTOMER STATS =====
+
+  /* Groups bookings per customer and derives directory stats: rental
+     count plus a status of Overdue (an Active rental past its end
+     date), Active (has Active or Approved bookings), or Inactive. */
   const customerStats = useMemo(() => {
     const map = new Map();
     bookings.forEach((b) => {
@@ -977,6 +1020,8 @@ const CustomerDirectory = () => {
     return result;
   }, [customers, bookings]);
 
+  /* Applies the search term across name/email/nic/phone and the status
+     filter against the derived stats */
   const filteredCustomers = useMemo(() => {
     return customers.filter((cust) => {
       const term = searchTerm.toLowerCase();
@@ -992,14 +1037,15 @@ const CustomerDirectory = () => {
     });
   }, [customers, searchTerm, statusFilter, customerStats]);
 
-  /* ==================================================================
-     BOOKING MODAL ACTIONS
-     ================================================================== */
+  // ===== BOOKING MODAL ACTIONS =====
+
+  /* Opens the detail modal for a booking */
   const handleOpenBooking = (booking) => {
     setSelectedBooking(booking);
   };
 
-  /* Download single contract PDF (same as #14) */
+  /* Downloads the contract PDF for one booking as a blob and triggers
+     a browser save. */
   const handleDownloadBookingPDF = async (booking) => {
     try {
       setBookingDownloadingId(booking._id);
@@ -1024,7 +1070,9 @@ const CustomerDirectory = () => {
     }
   };
 
-  /* CHECK-OUT HANDLER — Approved → Active (same as #14) */
+  /* Check-Out: moves an Approved booking to Active, meaning the
+     equipment has been handed over. Updates both the bookings list and
+     the open modal optimistically, then confirms via toast. */
   const handleCheckOutBooking = async (booking) => {
     try {
       setCheckingOutId(booking._id);
@@ -1059,7 +1107,8 @@ const CustomerDirectory = () => {
     }
   };
 
-  /* Full history CSV download */
+  /* Builds a CSV of the selected customer's rental history client-side
+     and triggers a download (no backend round-trip needed). */
   const handleDownloadHistory = async () => {
     if (!selectedCustomer) return;
     setDownloading(true);
@@ -1076,6 +1125,7 @@ const CustomerDirectory = () => {
           b.totalFee || 0,
         ]),
       ];
+      // Quote every cell and escape embedded quotes for CSV safety
       const csv = rows.map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\n');
       const blob = new Blob([csv], { type: 'text/csv' });
       const url = URL.createObjectURL(blob);
@@ -1113,7 +1163,7 @@ const CustomerDirectory = () => {
     <div className="text-white max-w-7xl mx-auto" style={{ animation: 'cdFadeIn 0.4s ease-out' }}>
       <DirectoryStyles />
 
-      {/* ============ Cursive Header ============ */}
+      {/* ===== PAGE HEADER ===== */}
       <div className="mb-8" style={{ animation: 'cdSlideUp 0.5s ease-out' }}>
         <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
           <div>
@@ -1139,7 +1189,7 @@ const CustomerDirectory = () => {
         </div>
       </div>
 
-      {/* ============ Error Banner ============ */}
+      {/* ===== ERROR BANNER ===== */}
       {fetchError && (
         <div
           className="bg-[#131313] border border-[#E5604C]/40 text-[#E5604C] text-xs px-4 py-3 rounded-lg mb-6 flex items-start gap-2"
@@ -1151,7 +1201,7 @@ const CustomerDirectory = () => {
       )}
 
       <div>
-        {/* ================= Toolbar ================= */}
+        {/* ===== TOOLBAR (search, filter, add customer) ===== */}
         <div
           className="flex flex-col sm:flex-row gap-3 mb-5"
           style={{ animation: 'cdRevealUp 0.5s cubic-bezier(0.22,1,0.36,1) 0.1s backwards' }}
@@ -1170,7 +1220,7 @@ const CustomerDirectory = () => {
             />
           </div>
 
-          {/* Filter Dropdown */}
+          {/* Status filter dropdown (closes on outside click via filterRef) */}
           <div className="relative" ref={filterRef}>
             <button
               onClick={() => setShowFilterMenu(!showFilterMenu)}
@@ -1213,7 +1263,7 @@ const CustomerDirectory = () => {
           </ActionButton>
         </div>
 
-        {/* ================= Customers Table (FULL WIDTH) ================= */}
+        {/* ===== CUSTOMERS TABLE (full width) ===== */}
         <div
           className="bg-[#131313] border border-[#2a2a2a] rounded-xl overflow-hidden
                      transition-[border-color] duration-300 hover:border-[#43B062]/20"
@@ -1244,6 +1294,7 @@ const CustomerDirectory = () => {
                                    ${isSelected ? 'bg-[#43B062]/[0.06] border-l-2 border-l-[#43B062]' : 'hover:bg-[#1a1a1a]'}`}
                         style={{ animation: `cdSlideUp 0.4s ease-out ${0.25 + index * 0.05}s backwards` }}
                       >
+                        {/* Name with initials avatar */}
                         <td className="px-5 py-4 text-sm font-semibold text-white whitespace-nowrap">
                           <div className="flex items-center gap-3">
                             <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#43B062]/25 to-[#43B062]/5 border border-[#43B062]/30 flex items-center justify-center shrink-0">
@@ -1261,6 +1312,8 @@ const CustomerDirectory = () => {
                         <td className="px-5 py-4 text-xs text-gray-400 whitespace-nowrap">{cust.nic || '—'}</td>
                         <td className="px-5 py-4 text-sm font-bold text-white">{stats.totalRentals}</td>
                         <td className="px-5 py-4"><StatusBadge status={stats.status} /></td>
+                        {/* Actions cell: stopPropagation so the row's
+                            select handler isn't triggered twice */}
                         <td className="px-5 py-4 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                           <button
                             onClick={() => handleSelectCustomer(cust)}
@@ -1318,15 +1371,13 @@ const CustomerDirectory = () => {
           )}
         </div>
 
-        {/* --- Total count strip --- */}
+        {/* Total count strip */}
         <p className="text-gray-600 text-xs mt-3 text-center" style={{ animation: 'cdFadeIn 0.5s ease-out 0.3s backwards' }}>
           Showing <span className="text-gray-300 font-semibold">{filteredCustomers.length}</span> of{' '}
           <span className="text-gray-300 font-semibold">{customers.length}</span> customers
         </p>
 
-        {/* ============================================================
-            ⭐ CUSTOMER HISTORY SECTION — rendered BELOW the table.
-           ============================================================ */}
+        {/* ===== CUSTOMER HISTORY SECTION (below the table) ===== */}
         {selectedCustomer && selectedStats && (
           <CustomerHistorySection
             customer={selectedCustomer}
@@ -1342,10 +1393,7 @@ const CustomerDirectory = () => {
         )}
       </div>
 
-      {/* ================================================================
-          BOOKING DETAIL MODAL — PORTAL-based (v5). Guaranteed above
-          the sidebar, uniform backdrop-blur across the whole viewport.
-         ================================================================ */}
+      {/* ===== BOOKING DETAIL MODAL (portal-based, always above sidebar) ===== */}
       {selectedBooking && (
         <BookingDetailModal
           booking={selectedBooking}
@@ -1358,7 +1406,7 @@ const CustomerDirectory = () => {
         />
       )}
 
-      {/* ============ ADD CUSTOMER MODAL (PORTAL-based v5) ============ */}
+      {/* ===== ADD CUSTOMER MODAL (portal-based) ===== */}
       {showAddModal && (
         <AddCustomerModal
           onClose={() => setShowAddModal(false)}

@@ -5,9 +5,11 @@ import { useToast } from '../context/ToastContext';
 import logo from '../assets/Logo.png';
 import { FiMail, FiLock, FiEye, FiEyeOff, FiArrowRight } from 'react-icons/fi';
 
-/* =====================================================================
-   LOCAL ACTION BUTTON (NeonButton replacement — self-contained)
-   ===================================================================== */
+// ===== LOCAL ACTION BUTTON =====
+// Self-contained replacement for the shared NeonButton component. Adds a
+// Material-style ripple centered on the click point plus a hover shine sweep.
+// A transient ripple list keeps state bounded; each entry is filtered out on
+// a timeout so it never grows unbounded across clicks.
 function ActionButton({ children, onClick, type = 'button', disabled = false, full = false, className = '', ...props }) {
   const [ripples, setRipples] = useState([]);
 
@@ -54,6 +56,11 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
   );
 }
 
+// ===== LOGIN PAGE =====
+// Authenticates through the AuthContext, shows success/failure toasts, then
+// routes by role: the proprietor lands on the admin dashboard while customers
+// go home. The destination is resolved from localStorage after the short delay
+// so the freshly stored user info is guaranteed to be available.
 const Login = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -80,6 +87,7 @@ const Login = () => {
     if (success) {
       toast.success('Welcome Back! ', 'You have signed in successfully.');
 
+      // Small delay lets the toast render before the route change re-renders the UI
       setTimeout(() => {
         const storedUser = JSON.parse(localStorage.getItem('userInfo'));
         if (storedUser && storedUser.role === 'proprietor') {
@@ -98,7 +106,7 @@ const Login = () => {
   return (
     <div className="h-screen w-full bg-[#0f0f0f] flex overflow-hidden font-sans">
 
-      {/* Left Side - Premium Colored Image */}
+      {/* ===== LEFT SIDE - PREMIER COLORED IMAGE ===== */}
       <div className="hidden lg:flex lg:w-1/2 relative bg-black overflow-hidden">
         <img
           src="https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?q=80&w=2070&auto=format&fit=crop"
@@ -118,11 +126,12 @@ const Login = () => {
         </div>
       </div>
 
-      {/* Right Side - Form Container */}
+      {/* ===== RIGHT SIDE - FORM CONTAINER ===== */}
       <div className="w-full lg:w-1/2 h-full relative flex flex-col items-center">
 
         <div className="w-full max-w-md flex flex-col items-center pt-12 pb-4 z-20 bg-[#0f0f0f]">
 
+          {/* ===== LOGO HEADER ===== */}
           <div className="flex items-center justify-center gap-3 mb-6 cursor-pointer" onClick={() => navigate('/')}>
             <img src={logo} alt="TP Sound Logo" className="w-10 h-10 object-contain" />
             <div>
@@ -131,6 +140,7 @@ const Login = () => {
             </div>
           </div>
 
+          {/* ===== SIGN IN / SIGN UP TABS ===== */}
           <div className="flex justify-center mb-6">
             <div className="bg-[#1a1a1a] p-1 rounded-full flex gap-1 border border-[#2a2a2a]">
               <button className="bg-[#43B062] text-black font-semibold px-8 py-2 rounded-full transition-all">
@@ -151,6 +161,7 @@ const Login = () => {
         <div className="w-full max-w-md px-6 overflow-y-auto custom-scrollbar flex-grow flex flex-col justify-center">
           <form onSubmit={handleSubmit} className="space-y-5 pb-10">
 
+            {/* ===== EMAIL INPUT ===== */}
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-2">Email Address</label>
               <div className="relative group">
@@ -166,6 +177,7 @@ const Login = () => {
               </div>
             </div>
 
+            {/* ===== PASSWORD INPUT ===== */}
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-2">Password</label>
               <div className="relative group">
@@ -194,7 +206,7 @@ const Login = () => {
                 Remember me
               </label>
 
-              {/* ✅ FIX: <a href="#"> → <Link> — දැන් Forgot Password page එකට යනවා */}
+              {/* Routes to the dedicated Forgot Password page instead of a dead "#" anchor */}
               <Link
                 to="/forgot-password"
                 className="text-[#43B062] hover:underline font-medium"
@@ -203,6 +215,7 @@ const Login = () => {
               </Link>
             </div>
 
+            {/* ===== SUBMIT ===== */}
             <ActionButton
               type="submit"
               disabled={isLoading}

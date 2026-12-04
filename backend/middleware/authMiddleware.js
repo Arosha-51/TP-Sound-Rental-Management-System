@@ -1,16 +1,15 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 
-// ============================================
-// @desc Protect routes — verify JWT from Authorization header
-// Header format: "Authorization: Bearer <token>"
-// @access Private routes වලට කලින් use කරන්න
-// ============================================
+// ===== JWT PROTECTION MIDDLEWARE =====
+// Verifies the JWT from the Authorization header ("Bearer <token>") and
+// attaches the user document to req.user. Place before any private route
+// so controllers can rely on an authenticated user being present.
 const protect = async (req, res, next) => {
   try {
     let token = req.headers.authorization;
 
-    // "Bearer <token>" format එකෙන් token එක extract කරගන්න
+    // Extract the token from the "Bearer <token>" header format
     if (token && token.startsWith('Bearer ')) {
       token = token.split(' ')[1];
     }
@@ -19,7 +18,7 @@ const protect = async (req, res, next) => {
       return res.status(401).json({ message: 'Not authorized, no token' });
     }
 
-    // Token එක verify කරලා user ගෙන්නනවා
+    // Verify the token and load the matching user, excluding the password
     const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret123');
 
     const user = await User.findById(decoded.id).select('-password');
@@ -28,7 +27,7 @@ const protect = async (req, res, next) => {
       return res.status(401).json({ message: 'Not authorized, user not found' });
     }
 
-    req.user = user; // controller එකට req.user විදිහට available
+    req.user = user; // exposed to controllers as req.user
     next();
   } catch (err) {
     if (err.name === 'TokenExpiredError') {
@@ -39,10 +38,10 @@ const protect = async (req, res, next) => {
   }
 };
 
-// ============================================
-// 🆕 @desc Proprietor/Admin-only routes වලට protect එකට පස්සේ use කරන්න
-// @access උදා: router.delete('/:id', protect, adminOnly, deleteEquipment)
-// ============================================
+// ===== ADMIN-ONLY GATE =====
+// Use immediately after protect, e.g.:
+// router.delete('/:id', protect, adminOnly, deleteEquipment)
+// Only accounts with the 'proprietor' role may proceed through this gate.
 const adminOnly = (req, res, next) => {
   if (req.user && req.user.role === 'proprietor') {
     return next();

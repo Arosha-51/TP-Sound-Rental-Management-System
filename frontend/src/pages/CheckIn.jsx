@@ -1,32 +1,34 @@
 import { useState, useEffect, useContext } from 'react';
-import { createPortal } from 'react-dom'; // ✅ FIX: Portal renders
+import { createPortal } from 'react-dom';
 import axios from 'axios';
 import {
   FiSearch, FiCheckCircle, FiAlertTriangle, FiClock, FiPackage,
   FiX, FiDollarSign, FiRotateCcw, FiCornerDownLeft
 } from 'react-icons/fi';
-// ✅ FIXED: DEFAULT import — CustomerSettings.jsx වගේම (named import crash වුනා)
+// Default import — matches the export style of CustomerSettings.jsx.
 import ToastContext from '../context/ToastContext';
 
 const BASE_URL = 'http://localhost:5000/api';
 
 /* =====================================================================
    LOCAL KEYFRAMES — Check-In page theme
-   ✅ SCROLL-SWING RULES:
-   1. Table/list rows වල animations නෑ — scroll area ඇතුළේ
-      repaint jitter නැතුව pixel-perfect scroll.
-   2. Row hover = border/color only (transform නෑ).
-   3. Animations තියෙන්නේ HEADER + MODALS වලට විතරයි.
-   4. List එක fixed-height internal scroll area එකක් —
-      scroll කරද්දී මුළු page එකම එකට scroll වෙනවා (swing නෑ).
-   5. ✅ BLUR RULES (UPDATED): Modal open වෙද්දී සම්පුර්ණ app එක
-      (sidebar + main content) එකට blur වෙනවා.
-      ✅ Z-STACKING FIX: Overlay + Modal දෙකම createPortal එකෙන්
-      document.body එකට render වෙනවා — AdminLayout එකේ
-      `main { relative z-10 }` stacking context එකෙන් ඇරිලවා,
-      sidebar (z-20) එකත් blur එකේ යටින් යනවා.
-      Layout එකේ dropdown portals (z-9999) මේ දෙකට වඩා උඩින් —
-      ඒවා modal-open වෙද්දී අතට එන්නේ නැති නිසා conflict නෑ.
+
+   Scroll-swing rules:
+   1. Table/list rows get no animations — keeps repaints out of the
+      scroll area so scrolling stays pixel-perfect.
+   2. Row hover changes border/colors only (no transforms).
+   3. Animations are limited to the header and modals.
+   4. The list is a fixed-height internal scroll area, so scrolling
+      moves only the list, never the whole page.
+
+   Blur rules:
+   5. While a modal is open, the entire app (sidebar + main content)
+      is blurred together. Both the overlay and modal render through
+      createPortal into document.body, escaping the AdminLayout
+      `main { relative z-10 }` stacking context so the sidebar (z-20)
+      also sits under the blur. Layout dropdown portals (z-9999) sit
+      above both, but are unreachable while a modal is open, so no
+      conflict.
    ===================================================================== */
 function CheckInStyles() {
   return (
@@ -74,9 +76,7 @@ function CheckInStyles() {
         50% { box-shadow: 0 0 16px -2px rgba(229, 96, 76, 0.7); }
       }
 
-      /* ============================================================
-         ✅ SCROLL FIX — Internal scroll area (swing/jitter නැති වෙන්න)
-         ============================================================ */
+      // ===== INTERNAL SCROLL AREA (no swing/jitter) =====
       .ck-scroll-list {
         overflow-y: auto;
         overscroll-behavior: contain;
@@ -104,12 +104,10 @@ function CheckInStyles() {
         scrollbar-color: #2f2f2f #131313;
       }
 
-      /* ============================================================
-         ✅ FULL-PAGE BLUR OVERLAY — z-index 9000
-         AdminLayout එකේ sidebar (z-20) සහ main (z-10) දෙකටම වඩා උඩින්.
-         මේක createPortal එකෙන් body එකට යන නිසා parent stacking
-         context එකෙන් isolate වෙලා — ප්‍රශ්නයක් නෑ.
-         ============================================================ */
+      // ===== FULL-PAGE BLUR OVERLAY (z-index 9000) =====
+      // Rendered via createPortal into the body, so it escapes the
+      // layout's stacking context and covers the sidebar (z-20) and
+      // main content (z-10) alike.
       .ck-fullpage-blur {
         position: fixed;
         inset: 0;
@@ -118,17 +116,15 @@ function CheckInStyles() {
         backdrop-filter: blur(8px);
         -webkit-backdrop-filter: blur(8px);
         animation: ckBlurIn 0.25s ease-out forwards;
-        pointer-events: auto; /* sidebar උඩ clicks block වෙනවා */
+        pointer-events: auto; /* blocks clicks through to the sidebar */
       }
     `}</style>
   );
 }
 
-/* =====================================================================
-   ⭐ FULL-PAGE BLUR OVERLAY — ✅ PORTAL RENDER (body එකට)
-   AdminLayout එකේ main { relative z-10 } stacking context එක
-   bypass කරලා sidebar ඇතුළුව ඔක්කොම උඩින් එනවා.
-   ===================================================================== */
+// ===== FULL-PAGE BLUR OVERLAY =====
+// Portaled to document.body so it sits above the AdminLayout sidebar
+// and main content, regardless of their z-index stacking.
 function PageBlurOverlay() {
   return createPortal(
     <div className="ck-fullpage-blur" aria-hidden="true"></div>,
@@ -136,9 +132,8 @@ function PageBlurOverlay() {
   );
 }
 
-/* =====================================================================
-   ⭐ UNIFIED BUTTON HOOK — ripple logic එක එක තැනකින් manage කරන්න
-   ===================================================================== */
+// ===== RIPPLE HOOK =====
+// Shared helper so every button variant renders ripples from one place.
 function useRipple() {
   const [ripples, setRipples] = useState([]);
 
@@ -172,9 +167,9 @@ function useRipple() {
   return { addRipple, rippleLayer };
 }
 
-/* =====================================================================
-   ⭐ UNIFIED ACTION BUTTON — variants: primary | ghost | danger
-   ===================================================================== */
+// ===== UNIFIED ACTION BUTTON =====
+// Variants: primary | ghost | danger. Outlook: hover lift, shine sweep,
+// and click ripples; disabled state removes any motion.
 function ActionButton({
   children, onClick, type = 'button', disabled = false,
   variant = 'primary', size = 'md', fullWidth = false, className = '', ...props
@@ -226,6 +221,7 @@ function ActionButton({
       className={`${base} ${variants[variant]} ${sizes[size]} ${fullWidth ? 'w-full' : ''} ${className}`}
       {...props}
     >
+      {/* Shine sweep on hover */}
       <span className="absolute inset-0 pointer-events-none">
         <span className="absolute top-0 left-0 h-full w-1/2 -translate-x-[150%] bg-gradient-to-r from-transparent via-white/25 to-transparent skew-x-[-20deg] transition-transform duration-700 ease-out group-hover:translate-x-[350%]"></span>
       </span>
@@ -235,9 +231,8 @@ function ActionButton({
   );
 }
 
-/* =====================================================================
-   ⭐ BIG ACTION BUTTON — Settlement / Confirm buttons (full width)
-   ===================================================================== */
+// ===== BIG ACTION BUTTON =====
+// Full-width accent button for the settlement/confirm actions.
 function BigActionButton({ children, onClick, type = 'button', disabled = false, className = '' }) {
   const { addRipple, rippleLayer } = useRipple();
 
@@ -261,6 +256,7 @@ function BigActionButton({ children, onClick, type = 'button', disabled = false,
                   disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none
                   disabled:hover:translate-y-0 disabled:hover:scale-100 disabled:active:scale-100 ${className}`}
     >
+      {/* Shine sweep on hover */}
       <span className="absolute inset-0 pointer-events-none">
         <span className="absolute top-0 left-0 h-full w-1/2 -translate-x-[150%] bg-gradient-to-r from-transparent via-white/25 to-transparent skew-x-[-20deg] transition-transform duration-700 ease-out group-hover:translate-x-[350%]"></span>
       </span>
@@ -270,9 +266,8 @@ function BigActionButton({ children, onClick, type = 'button', disabled = false,
   );
 }
 
-/* =====================================================================
-   ⭐ SPINNER — loading state වලට common එකක්
-   ===================================================================== */
+// ===== SPINNER =====
+// Shared loading spinner used in buttons and list placeholders.
 function ButtonSpinner({ dark = true, size = 'w-3.5 h-3.5' }) {
   return (
     <span
@@ -283,9 +278,8 @@ function ButtonSpinner({ dark = true, size = 'w-3.5 h-3.5' }) {
   );
 }
 
-/* =====================================================================
-   STATUS BADGE HELPERS — Overdue / Due Today / On Time
-   ===================================================================== */
+// ===== RETURN STATUS HELPERS =====
+// Derived from the due date: Overdue (with day count), Due Today, or On Time.
 const getReturnStatus = (endDate) => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -336,9 +330,8 @@ function ReturnStatusBadge({ endDate }) {
   );
 }
 
-/* =====================================================================
-   ✅ BODY SCROLL LOCK HOOK — modal වලදී background scroll නැති වෙනවා
-   ===================================================================== */
+// ===== BODY SCROLL LOCK HOOK =====
+// Prevents background scrolling while a modal is open.
 function useBodyScrollLock(isLocked) {
   useEffect(() => {
     if (!isLocked) return;
@@ -350,12 +343,9 @@ function useBodyScrollLock(isLocked) {
   }, [isLocked]);
 }
 
-/* =====================================================================
-   PREMIUM CHECK-IN SETTLEMENT CONFIRMATION MODAL (Screen #19)
-   ✅ PORTAL RENDER (body එකට) + z-[9001]
-   Blur overlay (z-9000) එකට වලංගු උඩින් යනවා, layout එකෙන්
-   සම්පූර්ණයෙන් isolate වෙලා — sidebar blur වී, modal sharp.
-   ===================================================================== */
+// ===== SETTLEMENT CONFIRMATION MODAL (Screen #19) =====
+// Portaled to document.body at z-9001 so it sits above the blur
+// overlay (z-9000) and stays sharp while the rest of the app is blurred.
 function CheckInSettlementModal({ booking, settlement, onConfirm, onCancel, processing }) {
   useBodyScrollLock(true);
 
@@ -475,6 +465,11 @@ function CheckInSettlementModal({ booking, settlement, onConfirm, onCancel, proc
 
 /* =====================================================================
    MAIN CHECK-IN COMPONENT (Screen #15 — Quick Check-In & Penalty)
+
+   Lists all active rentals, lets the admin search by Booking ID or
+   phone, and previews a live settlement (overdue days × daily rate,
+   minus damage charges, against the security deposit). Confirming runs
+   the check-in API, which finalizes the settlement and frees the gear.
    ===================================================================== */
 const CheckIn = () => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -499,7 +494,9 @@ const CheckIn = () => {
     }
   };
 
-  /* ---------- Fetch current active rentals on page load ---------- */
+  // ===== LOAD ACTIVE RENTALS =====
+  // Pulls all bookings on mount and keeps only the Active ones for the
+  // checkout list.
   const fetchActiveRentals = async () => {
     try {
       setInitialLoading(true);
@@ -517,7 +514,8 @@ const CheckIn = () => {
     fetchActiveRentals();
   }, []);
 
-  /* ---------- Search ---------- */
+  // ===== SEARCH =====
+  // Queries the backend for active bookings matching a Booking ID or phone.
   const handleSearch = async (e) => {
     e.preventDefault();
     if (!searchQuery) return;
@@ -544,7 +542,6 @@ const CheckIn = () => {
     }
   };
 
-  /* ---------- Select booking ---------- */
   const handleSelectBooking = (booking) => {
     setSelectedBooking(booking);
     setSearchResults([]);
@@ -554,7 +551,10 @@ const CheckIn = () => {
     showToast('info', 'Booking Selected', `${booking.bookingId} ready for return processing.`);
   };
 
-  /* ---------- Live settlement preview (frontend calculation) ---------- */
+  // ===== LIVE SETTLEMENT PREVIEW =====
+  // Client-side mirror of the backend penalty math: late fee equals
+  // overdue days times the daily rate, deducted from the security
+  // deposit along with any damage charges to produce the net refund.
   const getLiveSettlement = (booking, damage) => {
     const status = getReturnStatus(booking.endDate);
     const overdueDays = status.days;
@@ -566,13 +566,15 @@ const CheckIn = () => {
     return { overdueDays, lateFee, damage: damageCost, deposit, netRefund };
   };
 
-  /* ---------- Open settlement confirmation modal (Screen #19) ---------- */
+  // Opens the confirmation modal (Screen #19) before finalizing.
   const openSettlementModal = () => {
     if (!selectedBooking) return;
     setConfirmModalOpen(true);
   };
 
-  /* ---------- Process Check-In (after modal confirm) ---------- */
+  // ===== PROCESS CHECK-IN =====
+  // Sends the damage charges to the check-in endpoint, then shows the
+  // final settlement result and refreshes the active rentals list.
   const handleCheckIn = async () => {
     setLoading(true);
     setProcessing(true);
@@ -597,12 +599,11 @@ const CheckIn = () => {
     }
   };
 
-  /* ---------- Cancel settlement modal ---------- */
   const cancelSettlement = () => {
     setConfirmModalOpen(false);
   };
 
-  /* ---------- Which list to show ---------- */
+  // Search results take priority over the default active rentals list.
   const listToShow = searchResults.length > 0 ? searchResults : activeRentals;
   const isSearchMode = searchResults.length > 0;
 
@@ -610,16 +611,12 @@ const CheckIn = () => {
     <div className="text-white max-w-6xl mx-auto" style={{ animation: 'ckFadeIn 0.4s ease-out' }}>
       <CheckInStyles />
 
-      {/* NOTE: PageBlurOverlay + Modal දෙකම දැන් PORTAL render වෙනවා (body එකට) —
-          මෙතන conditional render කරන්නේ අනවශ්‍ය නෑ. Conditions:
-            • confirmModalOpen && <PageBlurOverlay/>'          → PageBlurOverlay ඇතුළේම
-            • confirmModalOpen && selectedBooking && <Modal/>  → CheckInSettlementModal ඇතුළේම
-          මේ components තුළා පාලේ portal වලින් mounted වෙනවා නිසා
-          AdminLayout එකේ sidebar (z-20) + main (z-10) දෙකටම blur එක උඩින් යනවා. */}
+      {/* Both PageBlurOverlay and the modal mount themselves via portals
+          internally, so they only need conditional mounting here. */}
 
       {confirmModalOpen && <PageBlurOverlay />}
 
-      {/* ============ Cursive Welcome Header ============ */}
+      {/* ===== HEADER ===== */}
       <div className="mb-10" style={{ animation: 'ckSlideUp 0.5s ease-out' }}>
         <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
           <div>
@@ -643,7 +640,7 @@ const CheckIn = () => {
         </div>
       </div>
 
-      {/* ============ Search Bar ============ */}
+      {/* ===== SEARCH BAR ===== */}
       <div className="mb-8" style={{ animation: 'ckRevealUp 0.6s cubic-bezier(0.22,1,0.36,1) 0.15s backwards' }}>
         <form onSubmit={handleSearch} className="flex gap-3 max-w-3xl">
           <div className="relative flex-1">
@@ -690,7 +687,7 @@ const CheckIn = () => {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* ================= LEFT — Active Rentals List ================= */}
+        {/* ===== LEFT — ACTIVE RENTALS LIST ===== */}
         <div className="lg:col-span-2" style={{ animation: 'ckRevealUp 0.6s cubic-bezier(0.22,1,0.36,1) 0.3s backwards' }}>
           <div className="bg-[#131313] border border-[#2a2a2a] rounded-xl flex flex-col max-h-[560px]">
             <div className="p-5 border-b border-[#2a2a2a] flex items-center justify-between shrink-0">
@@ -767,7 +764,7 @@ const CheckIn = () => {
           </div>
         </div>
 
-        {/* ================= RIGHT — Return Settlement Panel ================= */}
+        {/* ===== RIGHT — RETURN SETTLEMENT PANEL ===== */}
         <div style={{ animation: 'ckRevealUp 0.6s cubic-bezier(0.22,1,0.36,1) 0.45s backwards' }}>
           <div className="bg-[#131313] border border-[#2a2a2a] rounded-xl p-6 sticky top-6">
             <h3 className="text-base font-bold text-white mb-4 border-b border-[#2a2a2a] pb-4 flex items-center gap-2">
@@ -873,6 +870,7 @@ const CheckIn = () => {
                 );
               })()
             ) : result ? (
+              /* Success view — shows the finalized settlement figures. */
               <div className="text-center space-y-4" style={{ animation: 'ckPopIn 0.35s ease-out' }}>
                 <div className="flex justify-center text-[#43B062]">
                   <FiCheckCircle
@@ -926,10 +924,9 @@ const CheckIn = () => {
         </div>
       </div>
 
-      {/* ============ Screen #19 — Settlement Confirmation Modal ============
-          Modal එක ඇතුළේම PORTAL වලින් render වෙනවා —
-          එනිසා මෙතන දැනටමත් portal-mount වී ඇති component එක condition eken
-          mount/unmount කරන්න පුළුවන් (clean animation lifecycle එකට). */}
+      {/* ===== SETTLEMENT CONFIRMATION MODAL (Screen #19) =====
+          Self-portaling component, so it can be mounted/unmounted on
+          condition here for a clean animation lifecycle. */}
       {confirmModalOpen && selectedBooking && (
         <CheckInSettlementModal
           booking={selectedBooking}

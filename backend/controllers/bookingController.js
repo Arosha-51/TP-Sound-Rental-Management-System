@@ -7,16 +7,14 @@ const path = require('path');
 const Notification = require('../models/Notification');
 const { sendBookingStatusEmail, sendProprietorAlert } = require('../config/mailer');
 
-// ============================================
-// 🏢 BUSINESS CONSTANTS
-// ============================================
+// ===== BUSINESS CONSTANTS =====
 const BUSINESS_NAME = 'T.P. Sound & Musical Gear Rentals';
 const BUSINESS_NAME_SHORT = 'T.P. Sound & Musical Gear';
 const BUSINESS_LOCATION = 'Kuruwita, Sri Lanka';
 const BUSINESS_PHONE = '0715519846';
 const BUSINESS_WEBSITE = 'https://tpsound-portal.vercel.app';
 
-// 🎨 PRINT-FRIENDLY BRAND THEME (Minimal Ink)
+// Printable brand palette kept minimal for ink-friendly contract output
 const BRAND = {
   accent: '#2e7d42',
   ink: '#111111',
@@ -28,15 +26,16 @@ const BRAND = {
   watermark: '#e0e0e0',
 };
 
-// 📐 PAGE GEOMETRY
+// A4 page geometry shared by all PDF drawing helpers
 const PAGE_MARGIN = 40;
 const PAGE_WIDTH = 595.28;
 const CONTENT_W = PAGE_WIDTH - PAGE_MARGIN * 2;
 
-// ============================================
-// HELPERS
-// ============================================
+// ===== HELPERS =====
 
+// Generates a sequential, unique Booking ID for the current year.
+// Counts existing IDs to find the next number, falls back to a timestamp
+// suffix if retries are exhausted. Race-safe via follow-up uniqueness checks.
 const generateUniqueBookingId = async (maxRetries = 25) => {
   const currentYear = new Date().getFullYear();
   const prefix = `#TP-${currentYear}-`;
@@ -57,6 +56,8 @@ const generateUniqueBookingId = async (maxRetries = 25) => {
   return `#TP-${currentYear}-${Date.now().toString().slice(-5)}`;
 };
 
+// Shared overlap query so availability checks and booking creation
+// use identical conflict criteria (Pending, Approved and Active block dates).
 const buildOverlapQuery = (equipmentId, start, end) => ({
   equipmentId,
   status: { $in: ['Pending', 'Approved', 'Active'] },
@@ -64,14 +65,14 @@ const buildOverlapQuery = (equipmentId, start, end) => ({
   endDate: { $gte: start },
 });
 
-// ✅ FIX: SINGLE SOURCE OF TRUTH for all money displays.
-// Old bug: old bookings missing rentalFee/securityDeposit fell back to
-// (totalFee - 5000) and deposit=5000, which ignored the equipment's real
-// values → PDF showed wrong AMOUNT (e.g. 19,000) and wrong deposit.
+// Single source of truth for every money display and refund calculation.
+// Handles old bookings that are missing rentalFee/securityDeposit fields.
+// Old bug: falling back to (totalFee - 5000) with a hardcoded 5000 deposit
+// ignored the equipment's real values, so PDFs showed wrong amounts.
 // Resolution order:
-//   deposit   → booking.securityDeposit ?? equipment.securityDeposit ?? 5000
-//   rentalFee → booking.rentalFee ?? (equipment.dailyRate × days) ?? (totalFee - deposit)
-//   totalFee  → booking.totalFee ?? (rentalFee + deposit)
+//   deposit   -> booking.securityDeposit ?? equipment.securityDeposit ?? 5000
+//   rentalFee -> booking.rentalFee ?? (equipment.dailyRate * days) ?? (totalFee - deposit)
+//   totalFee  -> booking.totalFee ?? (rentalFee + deposit)
 const resolveBookingMoney = (booking) => {
   const start = new Date(booking.startDate);
   const end = new Date(booking.endDate);
@@ -95,18 +96,18 @@ const resolveBookingMoney = (booking) => {
   return { days, deposit, rentalFee, totalFee };
 };
 
-// ============================================
-// 🔔 NOTIFICATION HELPERS (Customer + Admin)
-// ============================================
+// ===== NOTIFICATION HELPERS (CUSTOMER + ADMIN) =====
 
+// Creates a customer notification without ever breaking the main flow.
 const safeCreateNotification = async (data) => {
   try {
     await Notification.create(data);
   } catch (err) {
-    console.error('⚠️ Customer notification failed (non-blocking):', err.message);
+    console.error('Customer notification failed (non-blocking):', err.message);
   }
 };
 
+// Creates a proprietor-facing notification (no user bound to it).
 const notifyAdmin = async (data) => {
   try {
     await Notification.create({
@@ -118,30 +119,34 @@ const notifyAdmin = async (data) => {
       bookingId: data.bookingId,
     });
   } catch (err) {
-    console.error('⚠️ Admin notification failed (non-blocking):', err.message);
+    console.error('Admin notification failed (non-blocking):', err.message);
   }
 };
 
+// Wraps the proprietor email sender so failures never break a transaction.
 const emailProprietor = async (purpose, data) => {
   try {
     await sendProprietorAlert(purpose, data);
-    console.log(`👑 Proprietor email sent → ${purpose} | ${data.bookingId}`);
+    console.log(`Proprietor email sent -> ${purpose} | ${data.bookingId}`);
   } catch (err) {
-    console.error('⚠️ Proprietor email failed (non-blocking):', err.message);
+    console.error('Proprietor email failed (non-blocking):', err.message);
   }
 };
 
+// Checks the customer's email preference; defaults to no-send on any error.
 const shouldSendCustomerEmail = async (customerId) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(customerId)) return false;
     const customer = await User.findById(customerId).select('notificationPrefs');
     return customer?.notificationPrefs?.emailAlerts !== false;
   } catch (err) {
-    console.error('⚠️ emailAlerts pref check failed, defaulting to no-send:', err.message);
+    console.error('emailAlerts pref check failed, defaulting to no-send:', err.message);
     return false;
   }
 };
 
+// Sends the customer a status email (if allowed) plus an in-app notification.
+// Used for approval, rejection, checkout and completion events.
 const notifyCustomerStatus = async (
   booking,
   status,
@@ -156,11 +161,11 @@ const notifyCustomerStatus = async (
       const user = await User.findById(custId).select('email');
       if (user?.email) {
         await sendBookingStatusEmail(user.email, name, status, booking.bookingId, eqName, extra);
-        console.log(`📧 Status email sent → ${status} | ${booking.bookingId}`);
+        console.log(`Status email sent -> ${status} | ${booking.bookingId}`);
       }
     }
   } catch (err) {
-    console.error('⚠️ Status email failed (non-blocking):', err.message);
+    console.error('Status email failed (non-blocking):', err.message);
   }
 
   await safeCreateNotification({
@@ -183,6 +188,8 @@ const formatDateSafe = (d) => {
     : date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 };
 
+// Validates and parses a booking date range. Returns null when dates are
+// invalid or the end date is not after the start date.
 const parseBookingDates = (startDate, endDate) => {
   const start = new Date(startDate);
   const end = new Date(endDate);
@@ -194,6 +201,7 @@ const parseBookingDates = (startDate, endDate) => {
 const calcDays = (start, end) =>
   Math.max(1, Math.ceil((end - start) / (1000 * 60 * 60 * 24)));
 
+// Grants access to proprietors/admins or the customer who owns the booking.
 const isOwnerOrAdmin = (req, booking) => {
   if (req.user.role === 'proprietor' || req.user.role === 'admin') return true;
   const bookingCustomerId = booking.customerId?._id || booking.customerId;
@@ -201,9 +209,11 @@ const isOwnerOrAdmin = (req, booking) => {
   return String(bookingCustomerId) === String(requestUserId);
 };
 
-/* ==================================================================
-   🔧 CHECK-IN SETTLEMENT COPY ENGINE
-   ================================================================== */
+// ===== CHECK-IN SETTLEMENT COPY ENGINE =====
+
+// Builds the customer-facing wording for a check-in based on the outcome:
+// late fees, damage, early return, or a clean on-time return.
+// Keeps email, notification and UI copy consistent from a single source.
 const getCheckInStatusCopy = (booking, { lateFee, overdueDays, damage, netRefund, deposit, returnedEarly, onTime }) => {
   const penaltyParts = [];
   if (lateFee > 0) {
@@ -280,10 +290,10 @@ const getCheckInStatusCopy = (booking, { lateFee, overdueDays, damage, netRefund
   };
 };
 
-/* ==================================================================
-   🖨️ PRINT-FRIENDLY PDF CONTRACT (Minimal colors + Watermark)
-   ================================================================== */
+// ===== PRINT-FRIENDLY PDF CONTRACT (MINIMAL COLORS + WATERMARK) =====
 
+// Draws a faint diagonal "T.P. SOUND / RENTAL CONTRACT" watermark word
+// behind the document body on each page for authenticity.
 const drawWatermark = (doc) => {
   const pageW = doc.page.width;
   const pageH = doc.page.height;
@@ -307,6 +317,8 @@ const drawWatermark = (doc) => {
   doc.restore();
 };
 
+// Renders the letterhead: accent bar, logo (if the asset exists), business
+// info, issue date, booking ID strip, and returns the next Y cursor position.
 const drawHeader = (doc, booking) => {
   const M = PAGE_MARGIN;
   const W = CONTENT_W;
@@ -321,7 +333,7 @@ const drawHeader = (doc, booking) => {
     doc.image(logoPath, M, M + 14, { fit: [50, 50] });
     logoDrawn = true;
   } catch (err) {
-    console.warn('⚠️ Logo asset missing — header renders without logo:', err.message);
+    console.warn('Logo asset missing — header renders without logo:', err.message);
   }
 
   const textX = logoDrawn ? M + 62 : M;
@@ -353,6 +365,7 @@ const drawHeader = (doc, booking) => {
   return y1 + 34;
 };
 
+// Small-accent section heading helper for the terms block.
 const drawSectionHeading = (doc, text, x, y) => {
   doc.fontSize(10).font('Helvetica-Bold').fillColor(BRAND.ink).text(text.toUpperCase(), x, y);
   const w = doc.widthOfString(text.toUpperCase());
@@ -362,6 +375,7 @@ const drawSectionHeading = (doc, text, x, y) => {
   return y + 22;
 };
 
+// Renders a bordered info card (customer or rental details) as label rows.
 const drawInfoCard = (doc, title, rows, x, y, w, h) => {
   doc.save();
   doc.roundedRect(x, y, w, h, 6).fill(BRAND.bgFill);
@@ -387,7 +401,9 @@ const drawInfoCard = (doc, title, rows, x, y, w, h) => {
   });
 };
 
-// --- ✅ FIXED EQUIPMENT TABLE — uses resolveBookingMoney ---
+// Draws the single-row equipment line-item table.
+// Uses resolveBookingMoney so the AMOUNT column stays correct even for
+// legacy bookings missing financial fields.
 const drawEquipmentTable = (doc, booking, startY) => {
   const M = PAGE_MARGIN;
   const W = CONTENT_W;
@@ -416,8 +432,6 @@ const drawEquipmentTable = (doc, booking, startY) => {
 
   const rowY = startY + headH;
 
-  // ✅ FIX: old fallback (totalFee - (securityDeposit || 5000)) produced
-  // wrong AMOUNT (e.g. 19,000) for bookings with missing financial fields.
   const { days, rentalFee } = resolveBookingMoney(booking);
 
   doc.save();
@@ -447,7 +461,8 @@ const drawEquipmentTable = (doc, booking, startY) => {
   return rowY + rowH + 8;
 };
 
-// --- ✅ FIXED SUMMARY CARD — uses resolveBookingMoney ---
+// Renders the financial summary card (rental fee + deposit + total advance),
+// consistent with the money values shown in the equipment table.
 const drawSummaryCard = (doc, booking, startY) => {
   const M = PAGE_MARGIN;
   const W = CONTENT_W;
@@ -457,7 +472,6 @@ const drawSummaryCard = (doc, booking, startY) => {
   const padT = 12;
   const cardH = padT + 20 + lineH * 2 + 10 + 28 + 12;
 
-  // ✅ FIX: one consistent resolution for rentalFee, deposit AND totalFee.
   const { rentalFee, deposit, totalFee } = resolveBookingMoney(booking);
 
   doc.save();
@@ -492,6 +506,7 @@ const drawSummaryCard = (doc, booking, startY) => {
   return startY + cardH;
 };
 
+// Numbered terms and conditions block for the contract.
 const drawTerms = (doc, startY) => {
   const M = PAGE_MARGIN;
   const textW = CONTENT_W - 16;
@@ -516,6 +531,7 @@ const drawTerms = (doc, startY) => {
   return y + terms.length * 16;
 };
 
+// Signature lines anchored near the bottom of the page.
 const drawSignatures = (doc, startY) => {
   const M = PAGE_MARGIN;
   const W = CONTENT_W;
@@ -550,9 +566,10 @@ const drawFooter = (doc, booking) => {
     .text(`Questions? Contact us at ${BUSINESS_PHONE}  •  ${booking.bookingId}`, M, y, { width: W, align: 'center' });
 };
 
-// ============================================
-// 0. CHECK AVAILABILITY
-// ============================================
+// ===== CHECK AVAILABILITY =====
+
+// Public endpoint for the booking form: validates the input and date range,
+// blocks maintenance items, and reports any conflicting booking.
 const checkAvailability = async (req, res) => {
   try {
     const { equipmentId, startDate, endDate } = req.body;
@@ -613,9 +630,10 @@ const checkAvailability = async (req, res) => {
   }
 };
 
-// ============================================
-// 1. CREATE BOOKING
-// ============================================
+// ===== CREATE BOOKING =====
+
+// Creates a booking with retry logic: if a concurrent insert wins the
+// unique bookingId race, regenerate and retry until success or maxRetries.
 const createBookingWithIdSafe = async (payload, maxRetries = 3) => {
   for (let i = 0; i < maxRetries; i++) {
     try {
@@ -629,6 +647,9 @@ const createBookingWithIdSafe = async (payload, maxRetries = 3) => {
   throw new Error('Could not generate a unique Booking ID. Please try again.');
 };
 
+// Core booking creation flow: validates dates and IDs, prevents double
+// bookings, computes rentalFee/deposit/totalFee, persists the booking,
+// then fires customer, admin and email notifications (all non-blocking).
 const createBooking = async (req, res) => {
   try {
     const { customerId, equipmentId, startDate, endDate } = req.body;
@@ -739,18 +760,17 @@ const createBooking = async (req, res) => {
   }
 };
 
-// ============================================
-// 2. GET ALL BOOKINGS (Admin)
-// ============================================
+// ===== GET ALL BOOKINGS (ADMIN) =====
+
+// Owner: fixed NIC missing in admin booking details.
+// Fixed NIC missing from the customer populate select — the admin details
+// modal showed "N/A" while the PDF (full populate) showed it correctly.
+// Populates securityDeposit as well so money fallbacks have real data.
 const getBookings = async (req, res) => {
   try {
     const bookings = await Booking.find({})
       .sort({ createdAt: -1 })
-      // ✅ FIX: 'nic' was missing from this populate select — that's why the
-      // Admin Bookings details modal showed NIC as "N/A" while the PDF
-      // (which does a FULL populate of customerId) showed it correctly.
       .populate('customerId', 'name email phone nic')
-      // populate securityDeposit too, so money fallbacks have real data
       .populate('equipmentId', 'name dailyRate category securityDeposit');
     res.status(200).json(bookings);
   } catch (error) {
@@ -759,9 +779,11 @@ const getBookings = async (req, res) => {
   }
 };
 
-// ============================================
-// 3. UPDATE BOOKING STATUS
-// ============================================
+// ===== UPDATE BOOKING STATUS =====
+
+// Status transition engine with an explicit state machine map, a
+// re-validation of date conflicts on approval, equipment status side
+// effects, and customer/admin/email notifications for each transition.
 const updateBookingStatus = async (req, res) => {
   try {
     const { status, reason } = req.body;
@@ -872,9 +894,11 @@ const updateBookingStatus = async (req, res) => {
   }
 };
 
-// ============================================
-// 4. GENERATE PDF CONTRACT — PRINT-FRIENDLY + WATERMARK
-// ============================================
+// ===== GENERATE PDF CONTRACT (PRINT-FRIENDLY + WATERMARK) =====
+
+// Streams a PDF rental agreement for a booking. Access is restricted to
+// admins or the owning customer. Tracks whether the PDF stream already
+// started so errors before streaming return JSON, and after just terminate.
 const generatePdfContract = async (req, res) => {
   let docStarted = false;
 
@@ -956,9 +980,12 @@ const generatePdfContract = async (req, res) => {
   }
 };
 
-// ============================================
-// 5. PROCESS CHECK-IN (Late Fee & Net Refund)
-// ============================================
+// ===== PROCESS CHECK-IN (LATE FEE + NET REFUND) =====
+
+// Handles equipment returns for Active rentals: computes overdue days and
+// late fees from the equipment's daily rate, applies optional damage
+// charges, nets them against the deposit, marks the booking Completed,
+// frees the equipment, and notifies customer and admin (email + in-app).
 const checkInBooking = async (req, res) => {
   try {
     const { damageCharges, damageDescription } = req.body;
@@ -988,9 +1015,8 @@ const checkInBooking = async (req, res) => {
     const returnedEarly = actualReturnDate < new Date(booking.endDate);
     const onTime = !returnedEarly && overdueDays === 0;
 
-    // ✅ FIX: consistent money resolution — the same helper used on the PDF,
-    // so the refund base deposit matches what the customer actually paid
-    // (e.g. 15,000) instead of silently falling back to 5,000.
+    // Same money resolution helper as the PDF, so the refund is based on
+    // the deposit the customer actually paid, never a silent 5000 fallback.
     const { deposit } = resolveBookingMoney(booking);
 
     const dailyRate = booking.equipmentId?.dailyRate || 0;
@@ -1016,7 +1042,7 @@ const checkInBooking = async (req, res) => {
     });
     const customerId = booking.customerId?._id || booking.customerId;
 
-    // 1️⃣ 📧 CUSTOMER EMAIL
+    // Customer email settlement notice
     try {
       if (await shouldSendCustomerEmail(customerId)) {
         const user = await User.findById(customerId).select('email name');
@@ -1036,18 +1062,18 @@ const checkInBooking = async (req, res) => {
               website: BUSINESS_WEBSITE,
             }
           );
-          console.log(`📧 Check-In email sent → ${copy.heading} | ${booking.bookingId}`);
+          console.log(`Check-In email sent -> ${copy.heading} | ${booking.bookingId}`);
         } else {
-          console.warn(`⚠️ Check-In email skipped — no email for booking ${booking.bookingId}`);
+          console.warn(`Check-In email skipped — no email for booking ${booking.bookingId}`);
         }
       } else {
-        console.log(`🔕 Check-In email skipped (Email Alerts off) → ${booking.bookingId}`);
+        console.log(`Check-In email skipped (Email Alerts off) -> ${booking.bookingId}`);
       }
     } catch (err) {
-      console.error('⚠️ Check-In email failed (non-blocking):', err.message);
+      console.error('Check-In email failed (non-blocking):', err.message);
     }
 
-    // 2️⃣ 🔔 IN-APP NOTIFICATION (customer)
+    // Customer in-app notification
     await safeCreateNotification({
       user: customerId,
       targetRole: 'customer',
@@ -1057,7 +1083,7 @@ const checkInBooking = async (req, res) => {
       bookingId: booking._id,
     });
 
-    // 3️⃣ 👑 ADMIN: in-app + 📧 alert
+    // Admin in-app notification + settlement alert email
     const settlementLines = [];
     if (lateFee > 0) {
       settlementLines.push({
@@ -1144,9 +1170,10 @@ const checkInBooking = async (req, res) => {
   }
 };
 
-// ============================================
-// 6. TRACK BOOKING
-// ============================================
+// ===== TRACK BOOKING =====
+
+// Public lookup by either a Mongo ObjectId or a human booking ID like
+// "#TP-2026-045". A missing "#" prefix is tolerated.
 const trackBooking = async (req, res) => {
   try {
     let searchId = req.params.bookingId || '';
@@ -1175,9 +1202,11 @@ const trackBooking = async (req, res) => {
   }
 };
 
-// ============================================
-// 7. GET DASHBOARD STATS
-// ============================================
+// ===== GET DASHBOARD STATS =====
+
+// Aggregated dashboard metrics: counts for active rentals, pending
+// approvals and overdue returns, plus revenue computed as totalFee minus
+// the security deposit (deposit is refundable, so it is excluded).
 const getDashboardStats = async (req, res) => {
   try {
     const [activeRentals, pendingApprovals] = await Promise.all([
@@ -1214,9 +1243,9 @@ const getDashboardStats = async (req, res) => {
   }
 };
 
-// ============================================
-// 8. GET UPCOMING RETURNS
-// ============================================
+// ===== GET UPCOMING RETURNS =====
+
+// Next five active rentals sorted by end date, for the admin return queue.
 const getUpcomingReturns = async (req, res) => {
   try {
     const upcomingReturns = await Booking.find({
@@ -1235,9 +1264,11 @@ const getUpcomingReturns = async (req, res) => {
   }
 };
 
-// ============================================
-// 9. GET CHART DATA
-// ============================================
+// ===== GET CHART DATA =====
+
+// Feeds the analytics charts: revenue by equipment category (with a lookup
+// into the equipment collection) and monthly revenue, both excluding
+// security deposits from the revenue figures.
 const getChartData = async (req, res) => {
   try {
     const revenueByCategory = await Booking.aggregate([
@@ -1288,9 +1319,10 @@ const getChartData = async (req, res) => {
   }
 };
 
-// ============================================
-// 10. SEARCH BOOKING FOR CHECK-IN
-// ============================================
+// ===== SEARCH BOOKING FOR CHECK-IN =====
+
+// Admin search for active/approved bookings by booking ID fragment or
+// customer phone. Regex input is escaped to prevent ReDoS/injection.
 const searchBookingForCheckIn = async (req, res) => {
   try {
     const { query } = req.query;
@@ -1319,9 +1351,9 @@ const searchBookingForCheckIn = async (req, res) => {
   }
 };
 
-// ============================================
-// 11. GET MY BOOKINGS
-// ============================================
+// ===== GET MY BOOKINGS =====
+
+// Returns the signed-in customer's own bookings, newest first.
 const getMyBookings = async (req, res) => {
   try {
     const bookings = await Booking.find({ customerId: req.user._id })
@@ -1338,9 +1370,11 @@ const getMyBookings = async (req, res) => {
   }
 };
 
-// ============================================
-// 12. CANCEL BOOKING (Customer — Pending only)
-// ============================================
+// ===== CANCEL BOOKING (CUSTOMER, PENDING ONLY) =====
+
+// Lets a customer cancel their own booking while it is still Pending.
+// Owner check prevents cancelling other users' bookings; the transition
+// rules block cancellation once the booking has progressed further.
 const cancelBooking = async (req, res) => {
   try {
     const bookingId = req.params.id;
@@ -1411,9 +1445,8 @@ const cancelBooking = async (req, res) => {
   }
 };
 
-// ============================================
-// EXPORTS
-// ============================================
+// ===== EXPORTS =====
+
 module.exports = {
   checkAvailability,
   createBooking,

@@ -1,9 +1,7 @@
 const Equipment = require('../models/Equipment');
 
-// ============================================
-// TASK 1: GET all equipment
+// ===== GET ALL EQUIPMENT =====
 // @route   GET /api/equipment
-// ============================================
 const getEquipment = async (req, res) => {
   try {
     const equipment = await Equipment.find({});
@@ -14,10 +12,8 @@ const getEquipment = async (req, res) => {
   }
 };
 
-// ============================================
-// TASK 4: GET single equipment by ID
+// ===== GET SINGLE EQUIPMENT =====
 // @route   GET /api/equipment/:id
-// ============================================
 const getEquipmentById = async (req, res) => {
   try {
     const equipment = await Equipment.findById(req.params.id);
@@ -31,15 +27,14 @@ const getEquipmentById = async (req, res) => {
   }
 };
 
-// ============================================
-// POST: Create new equipment
+// ===== CREATE EQUIPMENT =====
 // @route   POST /api/equipment
-// ============================================
+// Accepts either an uploaded file (served from /uploads) or an imageUrl
+// provided directly in the request body.
 const createEquipment = async (req, res) => {
   try {
     const { name, category, dailyRate, securityDeposit, description } = req.body;
-    
-    // File එකක් ආවොත් ඒකේ URL එක හදනවා, නැත්නම් හිස්
+
     const imageUrl = req.file 
       ? `http://localhost:5000/uploads/${req.file.filename}` 
       : req.body.imageUrl;
@@ -54,15 +49,14 @@ const createEquipment = async (req, res) => {
   }
 };
 
-// ============================================
-// PUT: Update existing equipment
+// ===== UPDATE EQUIPMENT =====
 // @route   PUT /api/equipment/:id
-// ============================================
+// A newly uploaded file overrides the existing image; otherwise the
+// submitted body fields (e.g. rate, status, description) are applied.
 const updateEquipment = async (req, res) => {
   try {
     const updateData = { ...req.body };
     
-    // අලුත් ෆොටෝ එකක් ආවොත් ඒක update කරනවා
     if (req.file) {
       updateData.imageUrl = `http://localhost:5000/uploads/${req.file.filename}`;
     }
@@ -82,10 +76,9 @@ const updateEquipment = async (req, res) => {
     res.status(400).json({ message: error.message });
   }
 };
-// ============================================
-// DELETE: Delete equipment
+
+// ===== DELETE EQUIPMENT =====
 // @route   DELETE /api/equipment/:id
-// ============================================
 const deleteEquipment = async (req, res) => {
   try {
     const equipment = await Equipment.findByIdAndDelete(req.params.id);
@@ -101,9 +94,8 @@ const deleteEquipment = async (req, res) => {
   }
 };
 
-// ============================================
-// EXPORTS
-// ============================================
+// ===== EXPORTS =====
+
 module.exports = { 
   getEquipment, 
   getEquipmentById, 

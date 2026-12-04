@@ -3,6 +3,10 @@ import { useNavigate } from 'react-icons-f-placeholder'; // placeholder — see 
 import { FiBell } from 'react-icons/fi';
 import { getNotifications, markAllAsRead, markAsRead } from '../services/notificationService';
 
+// Shared dropdown component used by both the admin portal and the
+// customer navbar. `variant` only swiches styling and the click
+// routing: admins are sent to the bookings dashboard, customers to
+// their booking tracking page.
 function NotificationsDropdown({ variant = 'admin' }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -20,12 +24,16 @@ function NotificationsDropdown({ variant = 'admin' }) {
     }
   }, []);
 
+  // Initial fetch plus periodic polling. The short interval keeps
+  // approval/rejection alerts near-realtime for the proprietor
+  // without needing websockets.
   useEffect(() => {
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 15000); // admin ekata 60s wa visit karan wittama realtime feel
+    const interval = setInterval(fetchNotifications, 15000);
     return () => clearInterval(interval);
   }, [fetchNotifications]);
 
+  // Close the dropdown when clicking anywhere outside of it.
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
@@ -46,7 +54,10 @@ function NotificationsDropdown({ variant = 'admin' }) {
     }
   };
 
-  // ✅ NEW: ek notification read karanawa + admin (proprietor) nam pending-requests page ekata yannawa
+  // Marks the notification as read, then routes based on context:
+  // admins land on the pending-requests table, customers go to their
+  // booking tracking page using the booking ID embedded in the
+  // notification payload.
   const handleNotificationClick = async (n) => {
     try {
       if (!n.isRead) {
@@ -57,7 +68,6 @@ function NotificationsDropdown({ variant = 'admin' }) {
         setUnreadCount((c) => Math.max(0, c - 1));
       }
       setOpen(false);
-      // Admin notification eken → direct Booking Requests page eka
       if (variant === 'admin') {
         navigate('/admin/bookings');
       } else if (n.bookingId?.bookingId) {
@@ -68,6 +78,8 @@ function NotificationsDropdown({ variant = 'admin' }) {
     }
   };
 
+  // Convert a createdAt timestamp into a short relative label
+  // ("2 hours ago"); falls back to day precision for older entries
   const timeAgo = (date) => {
     const seconds = Math.floor((new Date() - new Date(date)) / 1000);
     if (seconds < 60) return 'Just now';
@@ -81,7 +93,8 @@ function NotificationsDropdown({ variant = 'admin' }) {
 
   return (
     <div className="relative" ref={dropdownRef}>
-      {/* 🔔 Bell button — variant eka anuwa style change wenna puluwan */}
+      {/* ===== BELL BUTTON ===== */}
+      {/* Badge shows the unread count, capped at 9+ to avoid overflow */}
       <button
         onClick={() => setOpen((o) => !o)}
         className={`relative p-2.5 rounded-full transition-all duration-300 cursor-pointer ${
@@ -102,6 +115,7 @@ function NotificationsDropdown({ variant = 'admin' }) {
         )}
       </button>
 
+      {/* ===== NOTIFICATIONS DROPDOWN ===== */}
       {open && (
         <div
           className={`absolute right-0 ${

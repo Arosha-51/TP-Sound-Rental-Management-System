@@ -1,3 +1,9 @@
+// Email notification module for T.P. Sound.
+// Builds dark-theme responsive HTML emails (shared shell + per-purpose
+// content) and sends them via Gmail SMTP. Covers OTP verification,
+// password reset, customer booking status updates, and proprietor
+// admin alerts for new/cancelled bookings and check-in settlements.
+
 const nodemailer = require('nodemailer');
 
 const transporter = nodemailer.createTransport({
@@ -8,9 +14,7 @@ const transporter = nodemailer.createTransport({
   },
 });
 
-/* ------------------------------------------------------------------
-   LOGO STRATEGY: PUBLIC URL (.env → EMAIL_LOGO_URL)
-------------------------------------------------------------------- */
+/* ===== LOGO STRATEGY (PUBLIC URL FROM .env → EMAIL_LOGO_URL) ===== */
 const getLogoHtml = () => {
   const logoUrl = process.env.EMAIL_LOGO_URL;
   if (!logoUrl) return '';
@@ -21,11 +25,10 @@ const getLogoHtml = () => {
     </td>`;
 };
 
-/* ------------------------------------------------------------------
-   ✅ HEADER — screenshot eke widihatama:
-      Line 1 (green, bold):  TP Sound &
-      Line 2 (gray, spaced): MUSICAL GEAR RENTALS
-------------------------------------------------------------------- */
+/* ===== EMAIL HEADER =====
+   Brand block matching the app theme: line 1 is "TP Sound &" in the
+   neon green accent, line 2 is the sub-brand in spaced gray caps.
+   When EMAIL_LOGO_URL is set, the logo sits left of the brand text. */
 const buildEmailHeader = (hasLogo) => `
   <tr>
     <td style="padding:28px 24px 20px 24px;
@@ -60,6 +63,11 @@ const buildEmailFooter = () => `
     </td>
   </tr>`;
 
+/* ===== EMAIL SHELL =====
+   Wraps inner content rows in the shared dark card layout
+   (header → body → footer) so every email looks consistent.
+   hasLogo is threaded through so per-email logo presence matches
+   the environment config at send time. */
 const buildEmailShell = (innerContent, hasLogo) => `
 <!DOCTYPE html>
 <html>
@@ -83,7 +91,7 @@ const buildEmailShell = (innerContent, hasLogo) => `
 </html>
 `;
 
-/* OTP emails: register | reset */
+/* ===== OTP EMAILS (register | reset) ===== */
 const getPurposeCopy = (purpose) => {
   if (purpose === 'reset') {
     return {
@@ -139,10 +147,11 @@ const buildOtpEmail = (fullName, otp, purpose, hasLogo) => {
   return buildEmailShell(inner, hasLogo);
 };
 
-/* ==================================================================
-   BOOKING STATUS EMAILS (customer)
-   status: Approved | Rejected | Active | Completed
-   ================================================================== */
+/* ===== BOOKING STATUS EMAILS (CUSTOMER) =====
+   Composes the heading, body, optional warning banner and subject line
+   for each booking lifecycle event: Approved, Rejected, Active,
+   Completed. Completed is special — check-in may pass settlement
+   details and a penalty banner, which fall back to generic copy. */
 const getBookingStatusCopy = (status, bookingId, equipmentName, extra = {}) => {
   const equipment = equipmentName || 'your equipment';
 
@@ -249,13 +258,18 @@ const buildBookingStatusEmail = (fullName, statusCopy, hasLogo) => {
   return buildEmailShell(inner, hasLogo);
 };
 
-/* ==================================================================
-   PROPRIETOR (ADMIN) ALERT EMAILS
-   ================================================================== */
+/* ===== PROPRIETOR (ADMIN) ALERT EMAILS ===== */
 
+// Admin alerts go to the dedicated proprietor inbox when configured,
+// falling back to the sending Gmail account for small setups.
 const getProprietorEmail = () =>
   process.env.PROPRIETOR_EMAIL || process.env.EMAIL_USER;
 
+/* Chooses the copy (heading, body, highlight strip, subject) and the
+   label/value rows rendered in the details table for each admin event:
+   booking_submitted, booking_cancelled, and return_processed.
+   For check-ins, settlements with deductions show a penalty warning,
+   while clean returns highlight the full deposit refund. */
 const getProprietorCopy = (purpose, data = {}) => {
   const {
     customerName = 'A customer',
@@ -316,10 +330,10 @@ const getProprietorCopy = (purpose, data = {}) => {
       };
 
     case 'return_processed': {
-      /* ✅ DUPLICATE FIX: controller eken settlementLines array ekata
-         "Net Refund" push wenna puluwan (mokak hari version ekaka).
-         Methana filter karala duplicate row eka ain karamu —
-         Net Refund row eka PALAMUWENIYA line eken witharai enna. */
+      // Some controller versions push a "Net Refund" line into
+      // settlementLines themselves. Filter it out here so the refund
+      // row only ever comes from the netRefund field below, avoiding
+      // a duplicate entry in the details table.
       const cleanedLines = settlementLines.filter(
         (l) => (l.label || '').toLowerCase() !== 'net refund'
       );
@@ -419,6 +433,8 @@ const buildProprietorEmail = (copy, hasLogo) => {
   return buildEmailShell(inner, hasLogo);
 };
 
+/* ===== SENDER HELPERS ===== */
+
 const sendProprietorAlert = async (purpose, data = {}) => {
   const copy = getProprietorCopy(purpose, data);
   await transporter.sendMail({
@@ -456,6 +472,8 @@ const sendBookingStatusEmail = async (
   });
 };
 
+// sendOtpEmail stays the default export (existing require() callers
+// depend on it); the other senders attach as named properties.
 module.exports = sendOtpEmail;
 module.exports.sendBookingStatusEmail = sendBookingStatusEmail;
 module.exports.sendProprietorAlert = sendProprietorAlert;

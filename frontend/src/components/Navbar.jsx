@@ -9,10 +9,9 @@ import { useAuth } from '../context/AuthContext';
 import ToastContext from '../context/ToastContext';
 import logo from '../assets/Logo.png';
 
-/* =====================================================================
-   NavAuthButton — Sign In / Sign Up witharak
-   Hover lift + click ripple + shine sweep + press shrink
-   ===================================================================== */
+// ===== NAV AUTH BUTTON =====
+// Sign In / Sign Up buttons only. Hover lift + click ripple + shine
+// sweep + press shrink, matching the app-wide ActionButton effect set.
 function NavAuthButton({ children, onClick, variant = 'primary' }) {
   const [ripples, setRipples] = useState([]);
 
@@ -69,10 +68,10 @@ function NavAuthButton({ children, onClick, variant = 'primary' }) {
   );
 }
 
-/* =====================================================================
-   UserAvatar — profileImage (base64) thiyenawam photo eka pennanawa,
-   nathnam letter avatar eka.
-   ===================================================================== */
+// ===== USER AVATAR =====
+// Renders the user's profile photo when a base64 profileImage is set,
+// otherwise falls back to a gradient letter avatar using the display
+// name's first character.
 function UserAvatar({ user, displayName, sizeClass = 'w-9 h-9', textClass = 'text-sm' }) {
   if (user?.profileImage) {
     return (
@@ -94,9 +93,9 @@ function UserAvatar({ user, displayName, sizeClass = 'w-9 h-9', textClass = 'tex
   );
 }
 
-/* =====================================================================
-   🔔 timeAgo — createdAt eken "2 hours ago" wage time ekak hadanawa
-   ===================================================================== */
+// Converts a createdAt timestamp into a short relative label
+// ("2 hours ago"); falls back to the full date for anything older
+// than 30 days.
 const timeAgo = (date) => {
   const seconds = Math.floor((new Date() - new Date(date)) / 1000);
   if (seconds < 60) return 'Just now';
@@ -115,9 +114,11 @@ const getAuthHeaders = () => {
   return token ? { Authorization: `Bearer ${token}` } : undefined;
 };
 
-/* =====================================================================
-   NotificationItem — Notification ekak render karana component eka.
-   ===================================================================== */
+// ===== NOTIFICATION ITEM =====
+// A single notification row. The message is clamped to two lines and a
+// ResizeObserver tracks whether it actually overflows, so "See more"
+// only appears when needed. Expanding also auto-scrolls the item into
+// view within the dropdown.
 function NotificationItem({ n, isExpanded, onToggle, onNavigate }) {
   const messageRef = useRef(null);
   const itemRef = useRef(null);
@@ -224,6 +225,7 @@ function Navbar() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
 
+  // Track which notification messages are expanded ("See more" open)
   const [expandedIds, setExpandedIds] = useState(() => new Set());
 
   const toggleExpanded = (id) => {
@@ -246,12 +248,10 @@ function Navbar() {
   const glassDropdown =
     'bg-white/[0.12] backdrop-blur-2xl backdrop-saturate-150 border border-white/25 rounded-2xl shadow-[0_8px_40px_0_rgba(0,0,0,0.45),inset_0_1px_0_0_rgba(255,255,255,0.2)] overflow-hidden';
 
-  /* Notification dropdown eka open karana helper.
-     Profile dropdown / mobile menu eken JavaScript eken call wenna puluwan
-     wenna oni nisa document event handler eken trigger nathi wenna
-     stopPropagation use karanne nahe — mokakda mousedown listener eka
-     bellBtnRef / bellDropdownRef check karana nisa, trigger eka dropdown
-     container eka athulata daala safe karanawa. */
+  // Opens the bell dropdown while closing the profile dropdown and
+  // mobile menu so those panels never overlap. Safe to call from any
+  // entry point, since the outside-click listener only validates the
+  // bell button/dropdown refs.
   const openBellDropdown = () => {
     setIsProfileOpen(false);
     setIsMobileMenuOpen(false);
@@ -276,6 +276,9 @@ function Navbar() {
     }
   };
 
+  // Poll notifications every minute for logged-in customers. The
+  // isAliveRef guard prevents state updates after the component has
+  // unmounted (e.g. an in-flight fetch resolving late).
   useEffect(() => {
     if (!isLoggedIn || isAdmin) {
       setNotifications([]);
@@ -295,6 +298,7 @@ function Navbar() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoggedIn, isAdmin, user?._id]);
 
+  // Refresh the list each time the bell dropdown is opened
   useEffect(() => {
     if (isBellOpen) fetchNotifications();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -334,6 +338,9 @@ function Navbar() {
     });
   };
 
+  // Close all dropdowns / search when clicking anywhere outside them.
+  // Reused for programmatic opens too, since each toggle validates its
+  // own button ref before deciding it's an outside click.
   useEffect(() => {
     const handleClickOutside = (e) => {
       const inProfile =
@@ -351,6 +358,8 @@ function Navbar() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  // Reset transient UI state (menus, dropdowns, search) on navigation
+  // and jump back to the top of the new page.
   useEffect(() => {
     window.scrollTo(0, 0);
     setIsMobileMenuOpen(false);
@@ -359,6 +368,8 @@ function Navbar() {
     setIsSearchOpen(false);
   }, [location.pathname]);
 
+  // Highlight the homepage section currently in the viewport by
+  // checking each section's top offset while the user scrolls.
   useEffect(() => {
     if (location.pathname !== '/') return;
 
@@ -386,6 +397,8 @@ function Navbar() {
     }
   };
 
+  // Section navigation: smooth-scroll on the homepage, or route back
+  // home with a state payload the landing page can use to scroll.
   const handleNavClick = (sectionId) => {
     setActiveSection(sectionId);
     setIsMobileMenuOpen(false);
@@ -444,7 +457,7 @@ function Navbar() {
         }
       `}</style>
 
-      {/* ================= NAVBAR BAR ================= */}
+      {/* ===== NAVBAR BAR ===== */}
       <div className="bg-white/5 backdrop-blur-3xl border border-white/20 rounded-2xl px-3 sm:px-4 lg:px-6 h-16 lg:h-[72px] relative flex justify-between items-center shadow-[0_8px_32px_0_rgba(0,0,0,0.37)] transition-all duration-300">
 
         {/* LEFT: Logo & Search */}
@@ -555,9 +568,8 @@ function Navbar() {
             FAQ
           </button>
 
-          {/* 🔔 Bell — mobile view ekatath pennanawa.
-             Mobile eke profile dropdown / mobile menu eken "Notifications"
-             click kalama mechchara bell dropdown eka open wenawa. */}
+          {/* Bell toggle — shown on desktop and mobile alike. Customers can
+              also open this panel via the profile dropdown or mobile menu. */}
           {isLoggedIn && !isAdmin && (
             <div className="relative">
               <button
@@ -622,7 +634,9 @@ function Navbar() {
         </div>
       </div>
 
-      {/* ============ 🔔 BELL DROPDOWN — REAL DATA ============ */}
+      {/* ===== NOTIFICATIONS DROPDOWN ===== */}
+      {/* Live data pulled from /api/notifications, shown to logged-in
+          customers only */}
       {isLoggedIn && !isAdmin && (
         <div
           ref={bellDropdownRef}
@@ -677,7 +691,7 @@ function Navbar() {
         </div>
       )}
 
-      {/* ============ PROFILE DROPDOWN ============ */}
+      {/* ===== PROFILE DROPDOWN ===== */}
       {isLoggedIn && (
         <div
           ref={profileDropdownRef}
@@ -764,7 +778,7 @@ function Navbar() {
                 My Bookings
               </button>
 
-              {/* Notifications — navigate karana wenuwata bell dropdown eka open karanawa */}
+              {/* Notifications — opens the bell dropdown instead of navigating */}
               <button
                 onClick={() => {
                   if (isBellOpen) {
@@ -811,10 +825,9 @@ function Navbar() {
         </div>
       )}
 
-      {/* ============ MOBILE MENU ============
-         🔄 Customer logged-in section eke "My Profile / My Bookings /
-             Notifications / Settings" items ain kala —
-             🔄 Logout eka WITHARAI thiyenne. */}
+      {/* ===== MOBILE MENU ===== */}
+      {/* Logged-in customers only see Logout here; other account links
+          live in the profile dropdown and bell panel */}
       <div
         className={`md:hidden mt-3 overflow-hidden transition-all duration-300 ease-in-out bg-white/5 backdrop-blur-3xl border border-white/20 rounded-2xl shadow-[0_8px_32px_0_rgba(0,0,0,0.37)] ${isMobileMenuOpen ? 'max-h-[700px] opacity-100' : 'max-h-0 opacity-0 border-transparent'
           }`}
@@ -880,7 +893,7 @@ function Navbar() {
             </button>
           </div>
 
-          {/* Mobile Auth Section */}
+          {/* ===== MOBILE AUTH SECTION ===== */}
           <div className="flex flex-col gap-1 pt-3 border-t border-white/10">
             {isLoggedIn ? (
               isAdmin ? (
@@ -908,8 +921,8 @@ function Navbar() {
                   </button>
                 </>
               ) : (
-                /* 🔄 Customer items (My Profile / My Bookings / Notifications /
-                   Settings) ain karala — Logout eka WITHARAI idan thiyenne */
+                /* Customer account links removed here — Logout is the
+                   only account action kept in the mobile menu */
                 <button
                   onClick={handleLogout}
                   className="flex items-center gap-3 text-left px-4 py-2.5 text-sm font-medium text-red-400 rounded-lg hover:bg-red-500/10"

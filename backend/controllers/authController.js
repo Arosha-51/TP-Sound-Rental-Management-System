@@ -1,3 +1,9 @@
+// Authentication controller for T.P. Sound.
+// Handles customer registration with email OTP verification, login with
+// JWT issuance, the OTP-based forgot/reset password flow, and the
+// authenticated profile / change-password endpoints used by Settings.
+// Passwords and OTPs are always stored as bcrypt hashes, never plaintext.
+
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
@@ -5,38 +11,36 @@ const User = require('../models/User');
 const Otp = require('../models/Otp');
 const sendOtpEmail = require('../config/mailer');
 
-// ============================================
-// 🔒 ADMIN SETTINGS — HARD-LOCKED IDENTITY
-// (Register wenakam unath Settings page eke
-//  hamawelawema me deka witharak penenawa)
-// ============================================
+// ===== ADMIN SETTINGS — HARD-LOCKED IDENTITY =====
+// The proprietor account always reports this fixed identity on the
+// Settings screen, regardless of what is stored in the database.
+// Customer accounts return their real stored values.
 const PROPRIETOR_LOCK = {
   name: 'Tony Prabath',
   email: 'tpsound.info@gmail.com',
   role: 'proprietor',
 };
 
-// ============================================
-// Generate JWT Token
-// ============================================
+// ===== JWT TOKEN =====
 const generateToken = (id) => {
   return jwt.sign({ id }, process.env.JWT_SECRET || 'secret123', {
     expiresIn: '30d',
   });
 };
 
-// ============================================
-// Sanitize user object — password කවුරුටත් යවන්නේ නෑ
-// ============================================
+// ===== SANITIZE USER =====
+// Strips the password hash before a user document goes in a response.
 const sanitizeUser = (user) => {
   const obj = user.toObject();
   delete obj.password;
   return obj;
 };
 
-// ============================================
-// 🔄 SAFE ERROR HANDLER
-// ============================================
+// ===== SHARED ERROR HANDLER =====
+// Centralizes error mapping for all auth routes: Mongo duplicate keys
+// become 409 (with a friendly message from the model when available),
+// validation failures become 400 with the first field error, and
+// anything unexpected is logged and sent as a generic 500.
 const handleControllerError = (res, error, defaultMsg = 'Server error. Please try again later.') => {
   if (error && error.code === 11000) {
     return res.status(409).json({
@@ -53,23 +57,24 @@ const handleControllerError = (res, error, defaultMsg = 'Server error. Please tr
   return res.status(500).json({ message: defaultMsg });
 };
 
-// ============================================
-// 🔄 EMAIL-SENDING SAFETY WRAPPER
-// ============================================
+// ===== OTP EMAIL SAFETY WRAPPER =====
+// SMTP outages must not break registration or login. Swallows email
+// failures and reports success/failure so the caller can decide
+// whether to accept the request or ask the user to retry shortly.
 const trySendOtpEmail = async (user, purpose) => {
   try {
     await createAndSendOtp(user, purpose);
     return true;
   } catch (emailError) {
-    console.error('❌ OTP email send failed (SMTP):', emailError.message);
+    console.error('OTP email send failed (SMTP):', emailError.message);
     return false;
   }
 };
 
-// ============================================
-// OTP generate + save + email
-// purpose: 'register' | 'reset'
-// ============================================
+// ===== OTP GENERATION =====
+// Creates a 6-digit OTP, stores only its bcrypt hash (never plaintext),
+// invalidates any previous OTP for the email, and expires it in
+// 10 minutes. Purpose is either 'register' or 'reset'.
 const createAndSendOtp = async (user, purpose = 'register') => {
   const otp = crypto.randomInt(100000, 999999).toString();
 
@@ -84,9 +89,9 @@ const createAndSendOtp = async (user, purpose = 'register') => {
   await sendOtpEmail(user.email, otp, user.name, purpose);
 };
 
-// ============================================
-// Input validation helper
-// ============================================
+// ===== INPUT VALIDATION =====
+// Returns the first validation error message, or null when valid.
+// NIC is only mandatory for customers; the proprietor never self-registers.
 const validateRegisterInput = ({ name, email, password, phone, nic, role = 'customer' }) => {
   if (!name || !name.trim()) return 'Name is required';
   if (!email) return 'Email is required';
@@ -98,13 +103,11 @@ const validateRegisterInput = ({ name, email, password, phone, nic, role = 'cust
   return null;
 };
 
-// ─────────────────────────────────────────────
-// GET ME & CHANGE PASSWORD 🆕 (Admin Settings)
-// ─────────────────────────────────────────────
+// ===== PROFILE & CHANGE PASSWORD (Admin Settings) =====
 
 // @desc Get currently logged-in user's profile (name, email, role)
 // @route GET /api/auth/me
-// @access Private (protect middleware — req.user set වෙනවා)
+// @access Private (protect middleware sets req.user)
 const getMe = async (req, res) => {
   try {
     const user = await User.findById(req.user._id).select('name email role profileImage');
@@ -113,9 +116,9 @@ const getMe = async (req, res) => {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    // 🔒 Proprietor account ekak nam — Settings page ekata HARD-LOCKED
-    // identity eka yawanna (DB eketh registered details change unath
-    // display eka change wenne na). Customersata real values.
+    // Proprietor gets the hard-locked identity here so the Settings
+    // page can never be used to probe or display changed DB values.
+    // Customers receive their actual stored details.
     if (user.role === 'proprietor') {
       return res.status(200).json({
         ...PROPRIETOR_LOCK,
@@ -134,7 +137,7 @@ const getMe = async (req, res) => {
   }
 };
 
-// @desc Change password of the logged-in user (admin/customer okkoma)
+// @desc Change password of the logged-in user (admin/customer alike)
 // @route PUT /api/auth/change-password
 // @access Private (protect middleware)
 const changePassword = async (req, res) => {
@@ -153,20 +156,21 @@ const changePassword = async (req, res) => {
       return res.status(400).json({ message: 'New password must be different from the current password' });
     }
 
-    // Fresh fetch with password included (protect eken password select karala na)
+    // Re-fetch with the password field included; the protect middleware
+    // loads the user without it for security.
     const user = await User.findById(req.user._id).select('+password');
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    // ✅ User model eke thiyena matchPassword() method eka use karanawa
-    // (login ekee use karana ekema — hash compare logic eka ekma kenekta witharak)
+    // Reuse the model's matchPassword() so login and password change
+    // always apply the exact same hash-comparison rule.
     const isMatch = await user.matchPassword(currentPassword);
     if (!isMatch) {
       return res.status(401).json({ message: 'Current password is incorrect' });
     }
 
-    // pre-save middleware eken hash wenne — manual bcrypt.hash ONA NA
+    // Hashing happens in the pre-save middleware — never hash manually here.
     user.password = newPassword;
     await user.save();
 
@@ -176,11 +180,9 @@ const changePassword = async (req, res) => {
   }
 };
 
-// ─────────────────────────────────────────────
-// REGISTRATION & VERIFICATION
-// ─────────────────────────────────────────────
+// ===== REGISTRATION & VERIFICATION =====
 
-// @desc Register a new user → OTP sent to email
+// @desc Register a new user, then send an OTP to their email
 // @route POST /api/auth/register
 const registerUser = async (req, res) => {
   try {
@@ -199,7 +201,9 @@ const registerUser = async (req, res) => {
       return res.status(409).json({ message: 'User already exists with this email. Please login.' });
     }
 
-    // Phone duplicate check (normalized via schema hook)
+    // Phone duplicate check (normalized via schema hook). A phone held
+    // by a verified account blocks registration; one held by an
+    // unverified leftover account is cleared so it can be reused.
     const existingByPhone = await User.findOne({ phone: phone.trim() });
     if (existingByPhone) {
       const isSameUser = existing && existingByPhone._id.equals(existing._id);
@@ -213,6 +217,10 @@ const registerUser = async (req, res) => {
       }
     }
 
+    // If an unverified record exists for this email, refresh its details
+    // for the new attempt instead of creating a duplicate. Otherwise
+    // create a fresh customer account. Either way the account stays
+    // unverified until the OTP check passes.
     let user;
     if (existing) {
       user = existing;
@@ -221,7 +229,7 @@ const registerUser = async (req, res) => {
       user.nic = nic.trim();
       user.address = address || '';
       user.profileImage = profileImage || null;
-      user.password = password; // pre-save middleware eken hash wenne
+      user.password = password; // hashed by pre-save middleware
       user.isVerified = false;
       await user.save();
     } else {
@@ -255,7 +263,7 @@ const registerUser = async (req, res) => {
   }
 };
 
-// @desc Verify OTP → activate account
+// @desc Verify OTP and activate the account
 // @route POST /api/auth/verify-otp
 const verifyOtp = async (req, res) => {
   try {
@@ -275,6 +283,8 @@ const verifyOtp = async (req, res) => {
       return res.status(400).json({ message: 'OTP expired. Please register again.' });
     }
 
+    // Brute-force guard: after 5 failed attempts the OTP is destroyed
+    // and the user must request a fresh one.
     if ((otpDoc.attempts || 0) >= 5) {
       await Otp.deleteOne({ email: otpDoc.email });
       return res.status(400).json({ message: 'Too many wrong attempts. Please register again.' });
@@ -339,9 +349,7 @@ const resendOtp = async (req, res) => {
   }
 };
 
-// ─────────────────────────────────────────────
-// LOGIN
-// ─────────────────────────────────────────────
+// ===== LOGIN =====
 
 // @desc Authenticate a user (verified users only)
 // @route POST /api/auth/login
@@ -356,6 +364,8 @@ const loginUser = async (req, res) => {
     const user = await User.findOne({ email: email.toLowerCase().trim() });
 
     if (user && (await user.matchPassword(password))) {
+      // Unverified accounts can't log in; nudge them with a fresh OTP
+      // so they can finish verification without starting over.
       if (!user.isVerified) {
         const emailSent = await trySendOtpEmail(user, 'register');
 
@@ -380,9 +390,7 @@ const loginUser = async (req, res) => {
   }
 };
 
-// ─────────────────────────────────────────────
-// FORGOT PASSWORD (OTP Based)
-// ─────────────────────────────────────────────
+// ===== FORGOT PASSWORD (OTP BASED) =====
 
 // @desc Send password reset OTP to email
 // @route POST /api/auth/forgot-password
@@ -390,6 +398,8 @@ const forgotPassword = async (req, res) => {
   try {
     const { email } = req.body;
 
+    // Always answer with the same generic message whether or not the
+    // account exists, so the endpoint can't be used to enumerate users.
     if (!email) {
       return res.status(200).json({
         message: 'If an account exists with this email, a reset OTP has been sent.',
@@ -420,7 +430,7 @@ const forgotPassword = async (req, res) => {
   }
 };
 
-// @desc Verify reset OTP → returns a short-lived reset token
+// @desc Verify reset OTP, returning a short-lived reset token
 // @route POST /api/auth/verify-reset-otp
 const verifyResetOtp = async (req, res) => {
   try {
@@ -454,6 +464,10 @@ const verifyResetOtp = async (req, res) => {
       });
     }
 
+    // Swap the OTP for a random one-time reset token, hashed like the
+    // OTP. The raw token only lives in the HTTP response — the DB
+    // stores its hash, so a leak can't be replayed by anyone else.
+    // The slot is reused with a fresh 10-minute window and zeroed attempts.
     const resetToken = crypto.randomBytes(32).toString('hex');
     otpDoc.resetTokenHash = await bcrypt.hash(resetToken, 10);
     otpDoc.expiresAt = new Date(Date.now() + 10 * 60 * 1000);
@@ -469,7 +483,7 @@ const verifyResetOtp = async (req, res) => {
   }
 };
 
-// @desc Reset password using reset token
+// @desc Reset password using the reset token
 // @route POST /api/auth/reset-password
 const resetPassword = async (req, res) => {
   try {
@@ -503,6 +517,8 @@ const resetPassword = async (req, res) => {
       return res.status(404).json({ message: 'User not found' });
     }
 
+    // Password hashing runs in the pre-save middleware. The account is
+    // also auto-verified here, since the reset proves email ownership.
     user.password = password;
     user.isVerified = true;
     await user.save();
@@ -525,6 +541,6 @@ module.exports = {
   forgotPassword,
   verifyResetOtp,
   resetPassword,
-  getMe,            // 🆕
-  changePassword,   // 🆕
+  getMe,
+  changePassword,
 };

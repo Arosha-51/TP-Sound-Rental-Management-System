@@ -10,19 +10,20 @@ import CheckIn from './pages/CheckIn';
 import TrackBooking from './pages/TrackBooking';
 import AdminInventory from './pages/AdminInventory';
 import Analytics from './pages/Analytics';
-import CustomerDirectory from './pages/CustomerDirectory'; // ✅ Screen #16
-import AdminBookings from './pages/AdminBookings'; // ✅ Screen #14
-import AdminSettings from './pages/AdminSettings'; // ✅ Screen - Profile Settings
+import CustomerDirectory from './pages/CustomerDirectory';
+import AdminBookings from './pages/AdminBookings';
+import AdminSettings from './pages/AdminSettings';
 import AdminLayout from './components/AdminLayout';
 import FloatingWhatsApp from './components/FloatingWhatsApp';
 
-/* Auth Pages */
+// ===== AUTH PAGE IMPORTS =====
 import Login from './pages/Login';
 import Register from './pages/Register';
 import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
 
-/* Customer Account Pages (Navbar dropdown links walata) */
+// ===== CUSTOMER ACCOUNT PAGE IMPORTS =====
+// Linked from the navbar's account dropdown
 import Profile from './pages/Profile';
 import CustomerSettings from './pages/CustomerSettings';
 
@@ -32,7 +33,8 @@ function App() {
       <AuthProvider>
         <Router>
           <Routes>
-            {/* Customer Routes */}
+            {/* ===== CUSTOMER ROUTES ===== */}
+            {/* Public-facing portal: catalog browsing, booking, and account pages */}
             <Route path="/" element={<Home />} />
             <Route path="/catalog" element={<Catalog />} />
             <Route path="/equipment/:id" element={<ItemDetails />} />
@@ -41,22 +43,27 @@ function App() {
             <Route path="/profile" element={<Profile />} />
             <Route path="/settings" element={<CustomerSettings />} />
 
-            {/* Auth Routes */}
+            {/* ===== AUTH ROUTES ===== */}
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
 
-            {/* Admin Routes (Wrapped in Layout) */}
+            {/* ===== ADMIN ROUTES ===== */}
+            {/* Every admin page is wrapped in AdminLayout, which provides the
+                sidebar shell and session guard. Route names map directly to
+                the screens list (Dashboard, Inventory, Bookings, Check-In,
+                Analytics, Customers, Settings). */}
             <Route path="/admin" element={<AdminLayout><Dashboard /></AdminLayout>} />
             <Route path="/admin/inventory" element={<AdminLayout><AdminInventory /></AdminLayout>} />
             <Route path="/admin/bookings" element={<AdminLayout><AdminBookings /></AdminLayout>} />
             <Route path="/admin/check-in" element={<AdminLayout><CheckIn /></AdminLayout>} />
             <Route path="/admin/analytics" element={<AdminLayout><Analytics /></AdminLayout>} />
             <Route path="/admin/customers" element={<AdminLayout><CustomerDirectory /></AdminLayout>} />
-            <Route path="/admin/settings" element={<AdminLayout><AdminSettings /></AdminLayout>} /> {/* ✅ NEW */}
+            <Route path="/admin/settings" element={<AdminLayout><AdminSettings /></AdminLayout>} />
 
-            {/* 404 Fallback - MUST be last */}
+            {/* ===== 404 FALLBACK ===== */}
+            {/* Must stay last — unmatched paths redirect to Home */}
             <Route path="*" element={<Home />} />
           </Routes>
 

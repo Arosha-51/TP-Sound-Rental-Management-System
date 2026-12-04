@@ -1,28 +1,26 @@
 /* =====================================================================
    ALL BOOKINGS MANAGEMENT PAGE (Screen #14)
    File: frontend/src/pages/AdminBookings.jsx
-   ✅ API: GET /api/bookings (Test Report TC-09 verified endpoint)
-   ✅ STYLE: AdminInventory page premium chemistry matched:
-     • Cursive Serif headers (font-serif + Dancing Script accent)
-     • ActionButton / BigActionButton / IconAction (same motion set)
-     • Premium modals (pop-in + drop shadows + gradient strips)
-     • Toast notifications (ToastContext)
-   ✅ SCROLL-SWING FIX: no transform animations on table rows —
-     entrance animations only on sections.
-   ✅ STATUS TAB FIX: entrance pop-in + hover lift/scale animations
-     removed (only hover lift animation kept, click ripple +
-     active press effect still present).
-   ✅ REFRESH SPIN FIX: FiRefreshCw icon spins only with onClick —
-     stops after fetch completes.
-   🆕 CHECK-OUT FIX (UC-06): Approved booking → "Check-Out & Activate"
-     button → Active + Equipment "Rented". Customer can then
-     check-in later (fixes "Only Active rentals" error).
-   🆕 MODAL LAYERING FIX (this edit):
-     • Modal now renders via ReactDOM.createPortal(<body>)
-     • Moved to z-[9999] → always above Admin Layout sidebar
-     • Backdrop uses backdrop-blur-md → sidebar + page content
-       behind popup get a real frosted-glass blur
-     • Popup stays always in front (agal penena widihata)
+
+   API: GET /api/bookings (verified in Test Report TC-09).
+   Style matches the AdminInventory page: cursive serif headers,
+   shared ActionButton/IconAction motion set, premium modals, and
+   ToastContext notifications.
+
+   Deliberate animation constraints:
+   - No transform animations on table rows (avoids scroll-swing);
+     entrance animations run on sections only.
+   - Status tabs keep ripple + press feedback, but no entrance
+     pop-in or hover lift/scale.
+   - Refresh icon spins only while a fetch is in flight.
+
+   Check-out workflow (UC-06): an Approved booking can be checked
+   out, which sets it to Active and marks the equipment Rented.
+   The customer can then be processed through Quick Check-In later.
+
+   Modal layering: the details modal renders via createPortal to
+   document.body at z-[9999] so it always sits above the Admin
+   Layout sidebar, with a blurred frosted-glass backdrop.
    ===================================================================== */
 
 import React, { useState, useEffect, useMemo, useCallback, useContext, useRef } from 'react';
@@ -37,9 +35,9 @@ import ToastContext from '../context/ToastContext';
 
 const BASE_URL = 'http://localhost:5000/api';
 
-/* =====================================================================
-   LOCAL KEYFRAMES — bk- prefix (avoids keyframe clash with other pages)
-   ===================================================================== */
+// ===== LOCAL KEYFRAME ANIMATIONS =====
+// Kept in-page with a bk- prefix so these keyframes never clash
+// with identically-named keyframes on other admin pages.
 function AdminBookingsStyles() {
   return (
     <style>{`
@@ -70,9 +68,11 @@ function AdminBookingsStyles() {
   );
 }
 
-/* =====================================================================
-   ACTION BUTTON — same animation set as AdminInventory
-   ===================================================================== */
+// ===== ACTION BUTTON =====
+// Shared button with the same animation set as AdminInventory:
+// click ripple, shine sweep on hover, lift/scale hover motion,
+// and a compressed press effect. Ripples are cleaned up after
+// 600ms so the overlay never leaks spans.
 function ActionButton({
   children, onClick, type = 'button', disabled = false,
   variant = 'primary', className = '', ...props
@@ -137,9 +137,10 @@ function ActionButton({
   );
 }
 
-/* =====================================================================
-   STATUS TAB BUTTON — FIXED (animations removed, ripple + press only)
-   ===================================================================== */
+// ===== STATUS TAB BUTTON =====
+// Filter tab with click ripple and press feedback only — entrance
+// pop-in and hover lift/scale animations were intentionally removed
+// to keep the tab strip visually stable.
 function StatusTab({ label, count, active, onClick }) {
   const [ripples, setRipples] = useState([]);
 
@@ -188,9 +189,8 @@ function StatusTab({ label, count, active, onClick }) {
   );
 }
 
-/* =====================================================================
-   ICON ACTION (table + headers)
-   ===================================================================== */
+// ===== ICON ACTION =====
+// Compact square icon button used in table rows and headers.
 function IconAction({ children, onClick, tone = 'green', title, disabled = false, className = '' }) {
   return (
     <button
@@ -214,9 +214,9 @@ function IconAction({ children, onClick, tone = 'green', title, disabled = false
   );
 }
 
-/* =====================================================================
-   STATUS BADGE
-   ===================================================================== */
+// ===== STATUS BADGE =====
+// Color/glow metadata per booking status; unknown statuses fall
+// back to the Completed styling.
 const STATUS_META = {
   Pending:   { dot: 'bg-amber-400', text: 'text-amber-400', bg: 'bg-amber-400/10 border-amber-400/30',  glow: 'shadow-[0_0_10px_-2px_rgba(251,191,36,0.35)]' },
   Approved:  { dot: 'bg-[#43B062]', text: 'text-[#43B062]', bg: 'bg-[#43B062]/10 border-[#43B062]/30',  glow: 'shadow-[0_0_10px_-2px_rgba(67,176,98,0.45)]' },
@@ -240,25 +240,24 @@ function StatusBadge({ status }) {
   );
 }
 
-/* =====================================================================
-   🆕 BOOKING DETAILS MODAL — PORTAL VERSION (Separate Component)
-   Rendered via createPortal(document.body) → escapes the Admin
-   Layout's stacking context entirely → always ABOVE sidebar.
-   Backdrop: bg-black/80 + backdrop-blur-md → sidebar behind popup
-   also gets the frosted-glass blur.
-   ===================================================================== */
+// ===== BOOKING DETAILS MODAL (PORTAL) =====
+// Rendered through createPortal(document.body) so it escapes the
+// Admin Layout's stacking context entirely and always sits above
+// the sidebar. The backdrop combines bg-black/80 with
+// backdrop-blur-md, giving the sidebar and page behind the popup
+// a real frosted-glass blur.
 function BookingDetailsModal({
   selectedBooking, setSelectedBooking, handleDownloadPDF, handleCheckOut,
   downloadingId, checkingOutId,
 }) {
-  /* Modal eka open weddi page scroll eka lock karanawa */
+  // Lock page scroll while the modal is open, restore on close.
   useEffect(() => {
     const original = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => { document.body.style.overflow = original; };
   }, []);
 
-  /* ESC key → close */
+  // Close the modal on Escape.
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') setSelectedBooking(null); };
     window.addEventListener('keydown', onKey);
@@ -291,7 +290,7 @@ function BookingDetailsModal({
           <FiX size={18} />
         </button>
 
-        {/* Header — Inventory style cursive pairing */}
+        {/* Header — cursive pairing matching the Inventory page */}
         <div className="flex items-center gap-3 mb-1">
           <div className="h-[1px] w-6 bg-[#43B062]/40"></div>
           <span className="text-gray-500 text-[10px] font-semibold tracking-[0.25em] uppercase">
@@ -311,7 +310,7 @@ function BookingDetailsModal({
           </span>
         </div>
 
-        {/* Modal Body rows */}
+        {/* Modal body rows */}
         <div className="bg-[#131313] border border-[#2a2a2a] rounded-lg p-4 my-5 text-sm space-y-1">
           {[
             ['Customer Name', selectedBooking.customerId?.name || 'N/A'],
@@ -340,7 +339,7 @@ function BookingDetailsModal({
           </div>
         </div>
 
-        {/* 🆕 CHECK-OUT button — only visible for Approved bookings */}
+        {/* Check-out button — visible only for Approved bookings */}
         {selectedBooking.status === 'Approved' && (
           <ActionButton
             onClick={() => handleCheckOut(selectedBooking)}
@@ -389,9 +388,7 @@ function BookingDetailsModal({
   );
 }
 
-/* =====================================================================
-   MAIN ADMIN BOOKINGS COMPONENT
-   ===================================================================== */
+// ===== MAIN ADMIN BOOKINGS COMPONENT =====
 const AdminBookings = () => {
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -415,12 +412,14 @@ const AdminBookings = () => {
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [downloadingId, setDownloadingId] = useState(null);
 
-  // 🆕 CHECK-OUT state
+  // Check-out state
   const [checkingOutId, setCheckingOutId] = useState(null);
 
   const { showToast } = useContext(ToastContext);
 
   /* ------------------------- Fetch ------------------------- */
+  // Loads all bookings once on mount. Silent mode skips the
+  // skeleton spinner so background refreshes don't flash UI.
   const fetchBookings = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
@@ -444,7 +443,8 @@ const AdminBookings = () => {
     };
   }, [fetchBookings]);
 
-  /* ------------------------- Refresh Handler ------------------------- */
+  // Keeps the refresh icon spinning for at least 600ms so the
+  // animation doesn't stutter on fast responses.
   const handleRefreshClick = async () => {
     if (spinRefresh) return;
     setSpinRefresh(true);
@@ -459,6 +459,8 @@ const AdminBookings = () => {
   };
 
   /* ------------------------- Filtering ------------------------- */
+  // Client-side search, status, and date-range filtering, then a
+  // newest-first sort. Also computes pagination bounds in one memo.
   const filtered = useMemo(() => {
     let list = [...bookings];
 
@@ -494,9 +496,12 @@ const AdminBookings = () => {
   const currentPage = Math.min(page, totalPages);
   const paginated = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
+  // Reset to page 1 whenever filter criteria change.
   useEffect(() => setPage(1), [search, statusFilter, dateFrom, dateTo]);
 
   /* ------------------------- Actions ------------------------- */
+  // Downloads the rental contract as a blob and triggers the
+  // browser's save-as flow with a descriptive filename.
   const handleDownloadPDF = async (booking) => {
     try {
       setDownloadingId(booking._id);
@@ -520,12 +525,11 @@ const AdminBookings = () => {
     }
   };
 
-  /* ================================================================
-     🆕 CHECK-OUT HANDLER — Approved → Active + Equipment → Rented
-     Must be clicked before handing over the gear when the customer
-     arrives at the shop. After that, settlement can be done via the
-     Quick Check-In page (fixes the "Only Active rentals" error).
-     ================================================================ */
+  // Check-out handler: flips an Approved booking to Active and the
+  // equipment status to Rented on the backend. Must be clicked when
+  // the customer arrives and the gear is physically handed over;
+  // after this, settlement happens via the Quick Check-In page
+  // (also fixes the "Only Active rentals" error there).
   const handleCheckOut = async (booking) => {
     try {
       setCheckingOutId(booking._id);
@@ -533,12 +537,12 @@ const AdminBookings = () => {
         status: 'Active',
       });
 
-      // Update the object inside the modal (so the status changes live)
+      // Update the open modal object so status changes live.
       setSelectedBooking((prev) =>
         prev && prev._id === booking._id ? { ...prev, status: 'Active' } : prev
       );
 
-      // Update the local list (no refresh banner needed)
+      // Update the local list without a full refetch banner.
       setBookings((prev) =>
         prev.map((b) => (b._id === booking._id ? { ...b, status: 'Active' } : b))
       );
@@ -572,6 +576,7 @@ const AdminBookings = () => {
 
   const statusTabs = ['All', 'Pending', 'Approved', 'Active', 'Completed', 'Rejected'];
 
+  // Live per-status counts for the tab strip and header cards.
   const statusCounts = useMemo(() => {
     const counts = { All: bookings.length };
     ['Pending', 'Approved', 'Active', 'Completed', 'Rejected'].forEach((s) => {
@@ -580,6 +585,7 @@ const AdminBookings = () => {
     return counts;
   }, [bookings]);
 
+  // Revenue includes Approved, Active, and Completed bookings.
   const totalRevenue = useMemo(
     () =>
       bookings
@@ -591,14 +597,12 @@ const AdminBookings = () => {
   const fmtDate = (d) =>
     new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
-  /* ================================================================
-     RENDER
-     ================================================================ */
+  // ===== RENDER =====
   return (
     <div className="text-white" style={{ animation: 'bkFadeIn 0.4s ease-out' }}>
       <AdminBookingsStyles />
 
-      {/* ============ Cursive Welcome Header (Inventory style) ============ */}
+      {/* ===== Cursive Welcome Header (Inventory style) ===== */}
       <div className="mb-10" style={{ animation: 'bkSlideUp 0.5s ease-out' }}>
         <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
           <div>
@@ -666,7 +670,7 @@ const AdminBookings = () => {
         </div>
       </div>
 
-      {/* ============ Toolbar: Search + Refresh ============ */}
+      {/* ===== Toolbar: Search + Refresh ===== */}
       <div
         className="flex flex-wrap items-center gap-3 mb-5"
         style={{ animation: 'bkSlideUp 0.5s ease-out 0.12s backwards' }}
@@ -718,7 +722,7 @@ const AdminBookings = () => {
         </IconAction>
       </div>
 
-      {/* ============ Status Tabs (live counts) ============ */}
+      {/* ===== Status Tabs (live counts) ===== */}
       <div
         className="flex flex-wrap gap-2 mb-5"
         style={{ animation: 'bkSlideUp 0.5s ease-out 0.18s backwards' }}
@@ -734,7 +738,7 @@ const AdminBookings = () => {
         ))}
       </div>
 
-      {/* ============ Expandable Date Filters ============ */}
+      {/* ===== Expandable Date Filters ===== */}
       {showFilters && (
         <div
           className="bg-[#1e1e1e] border border-[#2a2a2a] rounded-xl p-4 mb-5 flex flex-wrap items-end gap-4"
@@ -778,7 +782,7 @@ const AdminBookings = () => {
         </div>
       )}
 
-      {/* ============ Error Banner ============ */}
+      {/* ===== Error Banner ===== */}
       {error && (
         <div
           className="mb-5 text-[#E5604C] text-sm font-medium bg-[#E5604C]/10 border border-[#E5604C]/25 rounded-xl px-4 py-3"
@@ -788,7 +792,7 @@ const AdminBookings = () => {
         </div>
       )}
 
-      {/* ============ Main Table Card ============ */}
+      {/* ===== Main Table Card ===== */}
       <div
         className="bg-[#131313] border border-[#2a2a2a] rounded-xl overflow-hidden shadow-[0_20px_60px_-30px_rgba(0,0,0,0.8)]"
         style={{ animation: 'bkRevealUp 0.6s cubic-bezier(0.22,1,0.36,1) 0.25s backwards' }}
@@ -872,6 +876,7 @@ const AdminBookings = () => {
                       <td className="p-4 border-b border-[#2a2a2a]">
                         <StatusBadge status={booking.status} />
                       </td>
+                      {/* stopPropagation so row click doesn't reopen the modal */}
                       <td className="p-4 border-b border-[#2a2a2a] text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex justify-end gap-2">
                           <IconAction
@@ -882,7 +887,7 @@ const AdminBookings = () => {
                             <FiEye size={16} />
                           </IconAction>
 
-                          {/* 🆕 CHECK-OUT: only for Approved bookings */}
+                          {/* Check-out: only for Approved bookings */}
                           {booking.status === 'Approved' && (
                             <IconAction
                               title="Check-Out (Hand over gear — Booking goes Active)"
@@ -924,7 +929,7 @@ const AdminBookings = () => {
               </table>
             </div>
 
-            {/* Pagination Footer */}
+            {/* Pagination footer */}
             <div className="flex flex-wrap items-center justify-between px-4 py-4 border-t border-[#2a2a2a] bg-[#161616] gap-3">
               <p className="text-gray-500 text-sm">
                 Showing{' '}
@@ -963,10 +968,7 @@ const AdminBookings = () => {
         )}
       </div>
 
-      {/* ================================================================
-          🆕 BOOKING DETAILS MODAL — now a Portal component
-          (renders to document.body, z-[9999], sidebar blur included)
-         ================================================================ */}
+      {/* ===== Booking Details Modal (portal, z-[9999], sidebar blur) ===== */}
       <BookingDetailsModal
         selectedBooking={selectedBooking}
         setSelectedBooking={setSelectedBooking}

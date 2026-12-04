@@ -5,9 +5,8 @@ import logo from '../assets/Logo.png';
 import { FiLock, FiEye, FiEyeOff, FiArrowRight, FiCheck, FiX } from 'react-icons/fi';
 import api from '../services/api';
 
-/* =====================================================================
-   LOCAL ACTION BUTTON (Login.jsx eken same — ripple + shimmer effect)
-   ===================================================================== */
+// ===== LOCAL ACTION BUTTON =====
+// Same neon button as Login.jsx: hover lift, shine sweep, click ripple.
 function ActionButton({ children, onClick, type = 'button', disabled = false, full = false, className = '', ...props }) {
   const [ripples, setRipples] = useState([]);
 
@@ -54,9 +53,9 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
   );
 }
 
-/* =====================================================================
-   PASSWORD STRENGTH METER (Live, professional)
-   ===================================================================== */
+// ===== PASSWORD STRENGTH METER =====
+// Live checklist-based meter: 4 criteria, scored 0-3. Shows color bars,
+// a strength label, and a per-criterion checklist that updates as the user types.
 const StrengthMeter = ({ password }) => {
   const checks = useMemo(() => ([
     { label: 'At least 6 characters', ok: password.length >= 6 },
@@ -72,7 +71,7 @@ const StrengthMeter = ({ password }) => {
 
   return (
     <div className="mt-3">
-      {/* Bars */}
+      {/* ===== STRENGTH BARS ===== */}
       <div className="flex gap-1.5">
         {[0, 1, 2, 3].map((i) => (
           <div
@@ -86,7 +85,7 @@ const StrengthMeter = ({ password }) => {
         {password ? `Password Strength: ${labels[strength]}` : 'Enter a password'}
       </p>
 
-      {/* Checklist */}
+      {/* ===== CRITERIA CHECKLIST ===== */}
       <ul className="mt-2 space-y-1">
         {checks.map((c) => (
           <li key={c.label} className={`flex items-center gap-2 text-xs transition-colors ${c.ok ? 'text-[#43B062]' : 'text-gray-500'}`}>
@@ -99,12 +98,16 @@ const StrengthMeter = ({ password }) => {
   );
 };
 
+// ===== RESET PASSWORD PAGE =====
+// Final step of the password recovery flow. Reads email + resetToken passed
+// via router state from ForgotPassword, validates match/strength client-side,
+// then calls the reset API and redirects to login on success.
 const ResetPassword = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const toast = useToast(); // 🆕 Glass toast
+  const toast = useToast();
 
-  // ForgotPassword එකෙන් එන email + resetToken
+  // Email and reset token passed in router state from ForgotPassword
   const { email = '', resetToken = '' } = location.state || {};
 
   const [password, setPassword] = useState('');
@@ -113,7 +116,7 @@ const ResetPassword = () => {
   const [showConfirm, setShowConfirm] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
-  // 🛡️ Direct access block — token නැතුව මේ page එකට ආවොත් ආපහු යවනවා
+  // Guard: no token means direct access — bounce back to Forgot Password
   useEffect(() => {
     if (!resetToken || !email) {
       navigate('/forgot-password', { replace: true });
@@ -123,7 +126,7 @@ const ResetPassword = () => {
   const handleReset = async (e) => {
     e.preventDefault();
 
-    // Client-side checks (toast වලින්)
+    // Client-side validation before hitting the API
     if (password.length < 6) {
       toast.error('Weak Password', 'Password must be at least 6 characters long.');
       return;
@@ -137,14 +140,14 @@ const ResetPassword = () => {
     try {
       await api.post('/auth/reset-password', { email, resetToken, password });
 
-      // ✅ Success → Login එකට යවනවා
+      // Success → send user to login to sign in with the new password
       toast.success('Password Reset! 🔐', 'Sign in with your new password to continue.');
       navigate('/login');
     } catch (err) {
       const msg = err.response?.data?.message || 'Something went wrong. Please try again.';
       toast.error('Reset Failed', msg);
 
-      // Session expired → ආපහු Forgot Password එකට
+      // Expired/invalid token → restart the recovery flow
       if (msg.toLowerCase().includes('expired') || msg.toLowerCase().includes('start again')) {
         setTimeout(() => navigate('/forgot-password', { replace: true }), 2000);
       }
@@ -156,7 +159,8 @@ const ResetPassword = () => {
   return (
     <div className="h-screen w-full bg-[#0f0f0f] flex overflow-hidden font-sans">
 
-      {/* Left Side - Same Premium Image as Login Page */}
+      {/* ===== LEFT SIDE — HERO IMAGE ===== */}
+      {/* Same premium image treatment as the Login page */}
       <div className="hidden lg:flex lg:w-1/2 relative bg-black overflow-hidden">
         <img
           src="https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?q=80&w=2070&auto=format&fit=crop"
@@ -176,12 +180,12 @@ const ResetPassword = () => {
         </div>
       </div>
 
-      {/* Right Side - Form Container */}
+      {/* ===== RIGHT SIDE — FORM ===== */}
       <div className="w-full lg:w-1/2 h-full relative flex flex-col items-center">
 
         <div className="w-full max-w-md flex flex-col items-center pt-12 pb-4 z-20 bg-[#0f0f0f]">
 
-          {/* Brand (same as Login) */}
+          {/* Brand */}
           <div className="flex items-center justify-center gap-3 mb-6 cursor-pointer" onClick={() => navigate('/')}>
             <img src={logo} alt="TP Sound Logo" className="w-10 h-10 object-contain" />
             <div>
@@ -201,7 +205,7 @@ const ResetPassword = () => {
         <div className="w-full max-w-md px-6 overflow-y-auto custom-scrollbar flex-grow flex flex-col justify-center">
           <form onSubmit={handleReset} className="space-y-5 pb-10">
 
-            {/* New Password */}
+            {/* ===== NEW PASSWORD ===== */}
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-2">New Password</label>
               <div className="relative group">
@@ -223,11 +227,11 @@ const ResetPassword = () => {
                 </button>
               </div>
 
-              {/* Live Strength Meter */}
+              {/* Live strength meter */}
               <StrengthMeter password={password} />
             </div>
 
-            {/* Confirm Password */}
+            {/* ===== CONFIRM PASSWORD ===== */}
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-2">Confirm Password</label>
               <div className="relative group">

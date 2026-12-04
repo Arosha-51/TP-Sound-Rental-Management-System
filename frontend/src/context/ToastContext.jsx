@@ -5,29 +5,29 @@ import { FiCheckCircle, FiXCircle, FiInfo, FiX } from 'react-icons/fi';
 
 const ToastContext = createContext(null);
 
-/* ============================================================
-   🔊 Subtle Premium Pop Sound (Web Audio API - No files needed)
-   Soft blended "pop + chime" — low volume, barely noticeable,
-   premium app feel (like Stripe / Linear notifications).
-   ============================================================ */
+// ===== TOAST SOUND =====
+// Synthesizes a soft "pop + chime" notification sound via the Web
+// Audio API, so no audio files are needed. Two oscillator layers
+// (a low blip and a high ping) blend for a subtle premium feel,
+// with an extra low thud layer added for error toasts.
 const playToastSound = (type) => {
   try {
     const AudioCtx =
       window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
 
-    /* Reuse one AudioContext (browsers limit ~6 contexts) */
+    // Reuse a single AudioContext (browsers cap at ~6 anyway)
     if (!playToastSound.ctx) playToastSound.ctx = new AudioCtx();
     const ctx = playToastSound.ctx;
 
-    /* Browser autoplay policy fix — resume if suspended */
+    // Satisfy browser autoplay policy: resume a suspended context
     if (ctx.state === 'suspended') ctx.resume();
 
     const now = ctx.currentTime;
     const master = ctx.createGain();
     master.connect(ctx.destination);
 
-    /* ---------- Layer 1: Soft "pop" (low sine blip) ---------- */
+    /* ---------- Layer 1: soft "pop" (low sine blip) ---------- */
     const pop = ctx.createOscillator();
     const popGain = ctx.createGain();
     pop.type = 'sine';
@@ -36,13 +36,14 @@ const playToastSound = (type) => {
       type === 'error' ? 220 : 780,
       now + 0.12
     );
-    popGain.gain.setValueAtTime(0.085, now);          /* 🔉 very low volume */
+    // Intentionally very low volume so the cue stays unobtrusive
+    popGain.gain.setValueAtTime(0.085, now);
     popGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
     pop.connect(popGain).connect(master);
     pop.start(now);
     pop.stop(now + 0.15);
 
-    /* ---------- Layer 2: Glassy "sparkle" (high ping) ---------- */
+    /* ---------- Layer 2: glassy "sparkle" (high ping) ---------- */
     const ping = ctx.createOscillator();
     const pingGain = ctx.createGain();
     ping.type = 'sine';
@@ -52,13 +53,13 @@ const playToastSound = (type) => {
       now + 0.25
     );
     pingGain.gain.setValueAtTime(0.0001, now);
-    pingGain.gain.linearRampToValueAtTime(0.04, now + 0.08);  /* soft fade-in */
+    pingGain.gain.linearRampToValueAtTime(0.04, now + 0.08); // soft fade-in
     pingGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.32);
     ping.connect(pingGain).connect(master);
     ping.start(now + 0.04);
     ping.stop(now + 0.35);
 
-    /* ---------- Error type: add a deep soft thud layer ---------- */
+    // Error toasts get a third low triangle-wave layer for weight
     if (type === 'error') {
       const thud = ctx.createOscillator();
       const thudGain = ctx.createGain();
@@ -72,11 +73,14 @@ const playToastSound = (type) => {
       thud.stop(now + 0.22);
     }
   } catch {
-    /* Sound fail unath UI broke wenne na — silent skip */
+    // Any sound failure must never break the toast UI — silent skip
   }
 };
 
-/* ---------- Premium Glass Toast Card ---------- */
+// ===== PREMIUM GLASS TOAST CARD =====
+// Renders the animated toast body: a frosted-glass card with a
+// neon accent bar and glowing icon, color-coded per toast type.
+// Motion drives the spring slide-in/out based on toast visibility.
 const GlassToastCard = ({ t, type, title, message }) => {
   const config = {
     success: {
@@ -130,13 +134,13 @@ const GlassToastCard = ({ t, type, title, message }) => {
         boxShadow: `0 10px 40px rgba(0, 0, 0, 0.5), ${config.outerGlow}`,
       }}
     >
-      {/* ---- Neon Accent Bar (left) ---- */}
+      {/* ===== Neon Accent Bar ===== */}
       <span
         className="absolute left-0 top-0 bottom-0 w-[4px]"
         style={{ background: config.accent, boxShadow: config.accentGlow }}
       />
 
-      {/* ---- Subtle Glass Shine ---- */}
+      {/* ===== Glass Shine Highlight ===== */}
       <span
         className="absolute top-0 left-0 right-0 h-[1px]"
         style={{
@@ -145,7 +149,7 @@ const GlassToastCard = ({ t, type, title, message }) => {
         }}
       />
 
-      {/* ---- Glowing Icon ---- */}
+      {/* ===== Glowing Icon ===== */}
       <div
         className="flex items-center justify-center flex-shrink-0
                    w-11 h-11 rounded-full text-black"
@@ -154,7 +158,7 @@ const GlassToastCard = ({ t, type, title, message }) => {
         {config.icon}
       </div>
 
-      {/* ---- Title + Message ---- */}
+      {/* ===== Title + Message ===== */}
       <div className="flex-1 min-w-0">
         <p className="text-white font-bold text-[14px] leading-tight tracking-tight">
           {title}
@@ -166,7 +170,7 @@ const GlassToastCard = ({ t, type, title, message }) => {
         )}
       </div>
 
-      {/* ---- Close Button ---- */}
+      {/* ===== Close Button ===== */}
       <button
         onClick={() => toast.dismiss(t.id)}
         className="flex-shrink-0 text-gray-500 hover:text-white transition-all duration-200
@@ -179,14 +183,17 @@ const GlassToastCard = ({ t, type, title, message }) => {
   );
 };
 
-/* ---------- Provider ---------- */
+// ===== PROVIDER =====
+// Exposes success/error/info helpers, plays the toast sound with a
+// short throttle to avoid audio spam from rapid page-load toasts,
+// and mounts the global <Toaster> container.
 export const ToastProvider = ({ children }) => {
   const lastSoundAt = useRef(0);
 
   const showToast = useCallback((type, title, message = '') => {
     const safeType = ['success', 'error', 'info'].includes(type) ? type : 'info';
 
-    /* 🔊 Sound — toast eka witharak (page load spam walata avoid wenna 150ms throttle) */
+    // Throttle to 150ms so bursts of toasts don't stack sounds
     const now = Date.now();
     if (now - lastSoundAt.current > 150) {
       lastSoundAt.current = now;
@@ -222,12 +229,10 @@ export const ToastProvider = ({ children }) => {
   );
 };
 
-/* ============================================================
-   🔗 useToast Hook
-   Login.jsx wagen files walin import karanawa:
-   import { useToast } from '../context/ToastContext';
-   const { showToast, success, error, info } = useToast();
-   ============================================================ */
+// ===== HOOK =====
+// Usage in components:
+//   import { useToast } from '../context/ToastContext';
+//   const { showToast, success, error, info } = useToast();
 export function useToast() {
   const ctx = useContext(ToastContext);
   if (!ctx) {

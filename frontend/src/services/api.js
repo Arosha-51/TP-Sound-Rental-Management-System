@@ -10,13 +10,10 @@ const api = axios.create({
   timeout: 10000,
 });
 
-/* =====================================================================
-   🔐 REQUEST INTERCEPTOR — හැම request එකකටම Bearer token attach කරනවා
-   --------------------------------------------------------------------
-   ✅ MEKA THIBBE NATHI NISA TAMAI 401 gaththe!
-   - localStorage eke `token` key eken JWT eka gannawa
-   - (authToken kiyala wena key ekak use karanawanam ekath cover karanawa)
-   ===================================================================== */
+// ===== REQUEST INTERCEPTOR =====
+// Attaches the stored JWT as a Bearer token to every outgoing request.
+// Checks both 'token' and 'authToken' keys so older sessions still work.
+// A missing token means the request will be sent unauthorized (401).
 api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('token') || localStorage.getItem('authToken');
@@ -32,14 +29,10 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-/* =====================================================================
-   🛡️ RESPONSE INTERCEPTOR — 401 unama auto-logout + login ekata redirect
-   --------------------------------------------------------------------
-   - Token expire wela nam / invalid nam, storage clear karala
-     admin login page ekata redirect wenawa
-   - Infinite redirect loop avoid karanna: admin page eken pita
-     unata witharai redirect karanne
-   ===================================================================== */
+// ===== RESPONSE INTERCEPTOR =====
+// On a 401 the token is expired or invalid, so the session is cleared
+// and the user is redirected to the admin login page. The redirect only
+// fires from admin routes to avoid an infinite redirect loop.
 api.interceptors.response.use(
   (response) => response,
   (error) => {
@@ -55,7 +48,7 @@ api.interceptors.response.use(
       localStorage.removeItem('adminName');
       localStorage.removeItem('adminEmail');
 
-      // Page reload eka nathi wela nam witharak redirect
+      // Redirect only if no reload has already happened
       if (window.location.pathname.startsWith('/admin')) {
         window.location.href = '/admin/login';
       }
@@ -65,27 +58,27 @@ api.interceptors.response.use(
   }
 );
 
-/* =====================================================================
-   🔐 Auth APIs (Register → OTP Verify → Login flow)
-   ===================================================================== */
+// ===== AUTH APIs (Register → OTP Verify → Login flow) =====
 export const authAPI = {
-  register: (data) => api.post('/auth/register', data),      // 201 → OTP email ekata yawana
-  verifyOtp: (email, otp) => api.post('/auth/verify-otp', { email, otp }), // 200 → { token, user }
-  resendOtp: (email) => api.post('/auth/resend-otp', { email }),           // Backend eke thiyenam
+  // Register returns 201 and triggers the OTP verification email
+  register: (data) => api.post('/auth/register', data),
+  // Verifying a valid OTP returns { token, user }
+  verifyOtp: (email, otp) => api.post('/auth/verify-otp', { email, otp }),
+  // Optional resend endpoint, if supported by the backend
+  resendOtp: (email) => api.post('/auth/resend-otp', { email }),
   login: (email, password) => api.post('/auth/login', { email, password }),
 
-  // 🆕 ME: JWT eken current logged-in user ge details gannawa
-  // (AdminLayout dropdown + AdminSettings page ekata real name/email enne meken)
+  // Fetches the logged-in user's details using the JWT.
+  // Supplies the real name/email for the AdminLayout dropdown
+  // and the AdminSettings page.
   me: () => api.get('/auth/me'),
 
-  // 🆕 Password change (AdminSettings Security form eken)
+  // Password change used by the AdminSettings security form
   changePassword: (currentPassword, newPassword) =>
     api.put('/auth/change-password', { currentPassword, newPassword }),
 };
 
-/* =====================================================================
-   📦 Equipment APIs
-   ===================================================================== */
+// ===== EQUIPMENT APIs =====
 export const equipmentAPI = {
   getAll: () => api.get('/equipment'),
   getById: (id) => api.get(`/equipment/${id}`),
@@ -94,18 +87,17 @@ export const equipmentAPI = {
   delete: (id) => api.delete(`/equipment/${id}`),
 };
 
-/* =====================================================================
-   📅 Booking APIs
-   ===================================================================== */
+// ===== BOOKING APIs =====
 export const bookingAPI = {
   getAll: () => api.get('/bookings'),
   getById: (id) => api.get(`/bookings/${id}`),
   create: (data) => api.post('/bookings', data),
   updateStatus: (id, status) => api.put(`/bookings/${id}/status`, { status }),
 
-  // 🆕 CHECK-OUT: Approved booking eka Active karala gear eka "Rented" karanawa
-  // (Backend eke updateBookingStatus eken transition validation + equipment update
-  // + customer notification okkoma automatic — UC-06: Process Equipment Check-Out)
+  // Check-out marks an Approved booking as Active and flips the gear
+  // status to "Rented". The backend's updateBookingStatus handles the
+  // transition validation, equipment update, and customer notification
+  // automatically (UC-06: Process Equipment Check-Out).
   checkOut: (id) => api.put(`/bookings/${id}/status`, { status: 'Active' }),
 };
 

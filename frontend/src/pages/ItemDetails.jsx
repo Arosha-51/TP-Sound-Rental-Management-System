@@ -22,7 +22,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import AuthRequiredModal from '../components/AuthRequiredModal';
 
-// Image imports (Fallbacks)
+// Local fallback images per equipment item
 import maxtoneDrumKit from '../assets/Gear_Maxtone_Drum_Kit.jpg';
 import blackLesPaul from '../assets/Gear_Black_LesPaul_Guitar.jpg';
 import korgMixer from '../assets/Gear_KORG_KMX8_Mixer.jpg';
@@ -32,6 +32,7 @@ import washburnYellow from '../assets/Gear_Washburn_Yellow_Guitar.jpg';
 import yamahaKeyboard from '../assets/Gear_Yamaha_Keyboards.jpg';
 import samsonMixer from '../assets/Gear_Samson_MIX10_Mixer.jpg';
 
+// Maps equipment names to their local fallback images; used when no imageUrl exists
 const imageMap = {
   'KORG KMX-8 Audio Mixer': korgMixer,
   'Black Les Paul Style Electric Guitar': blackLesPaul,
@@ -47,6 +48,7 @@ const API_URL = 'http://localhost:5000/api';
 const DEFAULT_IMAGE =
   'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?q=80&w=1000&auto=format&fit=crop';
 
+// Resolves the best available image: backend URL, local fallback by name, then a generic default
 const getMainImage = (eq) => eq.imageUrl || imageMap[eq.name] || DEFAULT_IMAGE;
 
 const getTodayString = () => {
@@ -55,32 +57,26 @@ const getTodayString = () => {
   return d.toISOString().split('T')[0];
 };
 
-/* =====================================================================
-   DATE HELPERS — same-day booking එකටත් support
-   ===================================================================== */
+// ===== DATE HELPERS =====
+
+// Converts a "YYYY-MM-DD" string into a local Date for safe date-only comparisons
 const toDateOnly = (str) => {
-  // "2026-12-03" -> safe date-only comparison
   const [y, m, d] = str.split('-').map(Number);
   return new Date(y, m - 1, d);
 };
 
+// Inclusive overlap check so same-day bookings are treated as valid conflicts
 const rangesOverlap = (aStart, aEnd, bStart, bEnd) => {
-  // inclusive same-day overlap: startA <= endB && endA >= startB
   return toDateOnly(aStart) <= toDateOnly(bEnd) && toDateOnly(aEnd) >= toDateOnly(bStart);
 };
 
-/* =====================================================================
-   ⭐ CATEGORY-SPECIFIC FEATURES
-   ---------------------------------------------------------------------
-   Item Details page එකේ "What's Included & Features" section එකට
-   equipment එකේ category එකට ගැලපෙන features විතරක් පේනවා.
-   (Drum kit එකට "Fresh strings" වගේ වැරදි features නොපෙන්නන්න)
-
-   Priority order:
-     1. Backend item.features array එකක් තියෙනවා නම් → ඒක විතරක්
-     2. Category keyword match → ඒ category එකේ features
-     3. Match නොවුනොත් → generic defaults
-   ===================================================================== */
+// ===== CATEGORY-SPECIFIC FEATURES =====
+// The "What's Included & Features" section shows features that match the
+// equipment's category, so a drum kit never displays guitar-only items like
+// "fresh strings". Resolution order:
+//   1. Backend-provided item.features array (used as-is)
+//   2. Keyword match against category/name
+//   3. Generic defaults when nothing matches
 const FEATURES_BY_CATEGORY = [
   {
     keywords: ['drum', 'percussion'],
@@ -120,7 +116,7 @@ const FEATURES_BY_CATEGORY = [
   },
 ];
 
-// කිසිම category එකක් match නොවුනොත් යන ඒවා
+// Used when the category and name match none of the keyword groups
 const DEFAULT_FEATURES = [
   'Fully tested & quality checked',
   'All essential accessories included',
@@ -128,13 +124,14 @@ const DEFAULT_FEATURES = [
   'Ready for gigs & studio sessions',
 ];
 
+// Picks the feature list for an item based on the priority order described above
 const getFeaturesForItem = (item) => {
-  // 1️⃣ Backend එකෙන් එන custom features තියෙනවා නම් ඒකම use කරනවා
+  // Backend-provided features take priority
   if (Array.isArray(item?.features) && item.features.length > 0) {
     return item.features.filter(Boolean).slice(0, 4);
   }
 
-  // 2️⃣ Category + name එක keyword match කරලා බලනවා
+  // Otherwise match by category + name keywords
   const haystack = `${item?.category || ''} ${item?.name || ''}`.toLowerCase();
   const matched = FEATURES_BY_CATEGORY.find((group) =>
     group.keywords.some((kw) => haystack.includes(kw))
@@ -143,9 +140,9 @@ const getFeaturesForItem = (item) => {
   return matched ? matched.features : DEFAULT_FEATURES;
 };
 
-/* =====================================================================
-   GLOBAL KEYFRAMES
-   ===================================================================== */
+// ===== GLOBAL KEYFRAMES =====
+// Shared animation styles (scroll reveal, hero entrance, pulse indicator),
+// injected once and guarded by an id so re-renders never duplicate them
 if (typeof document !== 'undefined' && !document.getElementById('tp-itemdetails-anim-styles')) {
   const style = document.createElement('style');
   style.id = 'tp-itemdetails-anim-styles';
@@ -191,9 +188,9 @@ if (typeof document !== 'undefined' && !document.getElementById('tp-itemdetails-
   document.head.appendChild(style);
 }
 
-/* =====================================================================
-   LOCAL ACTION BUTTON
-   ===================================================================== */
+// ===== ACTION BUTTON =====
+// Button with a Material-style ripple on click plus a hover shine sweep;
+// ripple cleanup is handled via a timeout so state never grows unbounded
 function ActionButton({ children, onClick, type = 'button', disabled = false, full = false, className = '', ...props }) {
   const [ripples, setRipples] = useState([]);
 
@@ -210,6 +207,7 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
 
   const handleClick = (e) => {
     if (disabled) return;
+    // Spawn a ripple centered on the click point
     const rect = e.currentTarget.getBoundingClientRect();
     const size = Math.max(rect.width, rect.height) * 2;
     const ripple = {
@@ -240,9 +238,9 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
   );
 }
 
-/* =====================================================================
-   SCROLL REVEAL WRAPPER
-   ===================================================================== */
+// ===== SCROLL REVEAL WRAPPER =====
+// Reveals children when they enter the viewport; falls back to always-visible
+// when IntersectionObserver is unsupported
 function Reveal({ children, delay = '', className = '' }) {
   const ref = useRef(null);
 
@@ -278,16 +276,17 @@ function Reveal({ children, delay = '', className = '' }) {
   );
 }
 
-/* =====================================================================
-   GALLERY HELPERS
-   ===================================================================== */
+// ===== GALLERY HELPERS =====
 const MIN_IMAGES = 3;
+// Predefined zoom points used to synthesize "close-up" slides when the
+// item has fewer than MIN_IMAGES real photos
 const CLOSE_UP_VIEWS = [
   { label: 'Close-up', scale: 1.8, x: 28, y: 35 },
   { label: 'Detail', scale: 2.1, x: 72, y: 68 },
   { label: 'Side detail', scale: 1.8, x: 80, y: 25 },
 ];
 
+// Builds the slide list: real photos first, then synthesized close-ups as needed
 function buildGallery(item, mainSrc) {
   const realPhotos = Array.isArray(item.images) ? item.images.filter(Boolean) : [];
   const sources = realPhotos.length > 0 ? realPhotos : [mainSrc];
@@ -302,6 +301,7 @@ function buildGallery(item, mainSrc) {
   return slides;
 }
 
+// Renders a single slide, applying its preset zoom/origin and an optional hover scale
 function SlideImage({ slide, alt, className = '', hoverScale = 1, transition = false }) {
   const effectiveScale = slide.scale * hoverScale;
   return (
@@ -318,9 +318,9 @@ function SlideImage({ slide, alt, className = '', hoverScale = 1, transition = f
   );
 }
 
-/* =====================================================================
-   FULLSCREEN IMAGE VIEWER
-   ===================================================================== */
+// ===== FULLSCREEN IMAGE VIEWER =====
+// Portaled lightbox with zoom (buttons, wheel, click-to-zoom, mouse/touch
+// panning), keyboard shortcuts, swipe navigation, and a thumbnail strip
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 4;
 const ZOOM_STEP = 0.5;
@@ -334,6 +334,7 @@ function ImageLightbox({ slides, index, onChange, onClose, name }) {
   const [origin, setOrigin] = useState({ x: 50, y: 50 });
   const touchStartX = useRef(null);
 
+  // Reset zoom when switching images
   useEffect(() => {
     setZoom(1);
   }, [index]);
@@ -344,6 +345,7 @@ function ImageLightbox({ slides, index, onChange, onClose, name }) {
     setZoom((z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z + delta)));
   }, []);
 
+  // Keyboard shortcuts; also lock background scrolling while open
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key === 'Escape') onClose();
@@ -360,6 +362,7 @@ function ImageLightbox({ slides, index, onChange, onClose, name }) {
     };
   }, [go, changeZoom, onClose]);
 
+  // Maps a pointer position to the zoom origin (clamped to 0-100%) for natural panning
   const updateOrigin = (clientX, clientY, el) => {
     const rect = el.getBoundingClientRect();
     setOrigin({
@@ -388,6 +391,7 @@ function ImageLightbox({ slides, index, onChange, onClose, name }) {
   const handleTouchStart = (e) => {
     touchStartX.current = e.touches[0].clientX;
   };
+  // Swipe detection only when not zoomed, so panning doesn't trigger navigation
   const handleTouchEnd = (e) => {
     if (zoom > 1 || touchStartX.current === null) return;
     const dx = e.changedTouches[0].clientX - touchStartX.current;
@@ -408,6 +412,7 @@ function ImageLightbox({ slides, index, onChange, onClose, name }) {
       aria-label={`${name} image viewer`}
       onClick={onClose}
     >
+      {/* ===== TOP BAR ===== */}
       <div className="flex items-center justify-between px-4 sm:px-8 py-4 text-white" onClick={(e) => e.stopPropagation()}>
         <div className="min-w-0">
           <p className="font-semibold truncate">{name}</p>
@@ -432,6 +437,7 @@ function ImageLightbox({ slides, index, onChange, onClose, name }) {
         </div>
       </div>
 
+      {/* ===== MAIN IMAGE ===== */}
       <div className="flex-1 relative flex items-center justify-center min-h-0 px-4" onClick={onClose}>
         <button aria-label="Previous image" className={`${arrowBtn} left-3 sm:left-8`} onClick={(e) => { e.stopPropagation(); go(-1); }}>
           <FiChevronLeft size={24} />
@@ -464,6 +470,7 @@ function ImageLightbox({ slides, index, onChange, onClose, name }) {
         </button>
       </div>
 
+      {/* ===== THUMBNAILS ===== */}
       <div className="px-4 py-4 flex flex-col items-center gap-3" onClick={(e) => e.stopPropagation()}>
         <div className="flex gap-3 overflow-x-auto max-w-full">
           {slides.map((s, i) => (
@@ -488,9 +495,9 @@ function ImageLightbox({ slides, index, onChange, onClose, name }) {
   );
 }
 
-/* =====================================================================
-   PRODUCT GALLERY
-   ===================================================================== */
+// ===== PRODUCT GALLERY =====
+// Main image carousel with prev/next arrows, status badge, thumbnails,
+// and a lightbox toggle; notifies the page so overlays (like the navbar) can hide
 function ImageGallery({ slides, name, status, setIsLightboxOpen }) {
   const [index, setIndex] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -512,6 +519,7 @@ function ImageGallery({ slides, name, status, setIsLightboxOpen }) {
 
   return (
     <div className="flex flex-col gap-5">
+      {/* ===== MAIN IMAGE ===== */}
       <div
         role="button"
         tabIndex={0}
@@ -545,6 +553,7 @@ function ImageGallery({ slides, name, status, setIsLightboxOpen }) {
         </button>
       </div>
 
+      {/* ===== THUMBNAILS ===== */}
       <div className="flex gap-4 overflow-x-auto hide-scrollbar pb-1">
         {slides.map((slide, i) => (
           <button
@@ -571,14 +580,14 @@ function ImageGallery({ slides, name, status, setIsLightboxOpen }) {
   );
 }
 
-/* =====================================================================
-   AVAILABILITY LOGIC
-   ===================================================================== */
+// ===== AVAILABILITY LOGIC =====
 
 // Bookings that actually block new dates
 const BLOCKING_STATUSES = ['Pending', 'Approved', 'Active', 'Checked Out'];
 
-// Client-side overlap check — fallback when the dedicated endpoint fails
+// Client-side fallback: checks overlap against the raw bookings list when the
+// dedicated availability endpoint is unreachable. Uses inclusive date comparison
+// so same-day conflicts are caught correctly.
 const checkAvailabilityLocally = (allBookings, equipmentId, startDate, endDate) => {
   const conflicts = (allBookings || []).filter(
     (b) =>
@@ -592,9 +601,7 @@ const checkAvailabilityLocally = (allBookings, equipmentId, startDate, endDate) 
   return conflicts.length === 0;
 };
 
-/* =====================================================================
-   ITEM DETAILS PAGE
-   ===================================================================== */
+// ===== ITEM DETAILS PAGE =====
 function ItemDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -618,12 +625,14 @@ function ItemDetails() {
   const [isChecking, setIsChecking] = useState(false);
   const [checkError, setCheckError] = useState('');
 
-  // stale-response guard
+  // Guards against stale availability responses when dates change rapidly
   const availabilityRequestId = useRef(0);
 
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
 
+  // Fetches the full equipment list and picks the current item plus up to four
+  // similar items from the same category
   useEffect(() => {
     const fetchItemDetails = async () => {
       try {
@@ -653,11 +662,9 @@ function ItemDetails() {
     window.scrollTo(0, 0);
   }, [id]);
 
-  /* =================================================================
-     Date Validation
-     ✅ Same-day booking (Start === End) = valid 1-day rental.
-        Error වෙන්නේ endDate < startDate විතරයි.
-     ================================================================= */
+  // ===== DATE VALIDATION =====
+  // Same-day bookings (Start === End) count as a valid 1-day rental. The only
+  // hard error is an end date earlier than the start date, plus past start dates.
   useEffect(() => {
     const errors = {};
     const today = new Date();
@@ -672,19 +679,16 @@ function ItemDetails() {
     setDateErrors(errors);
   }, [startDate, endDate]);
 
-  /* =================================================================
-     Availability Check — debounce + stale-response guard + FALLBACK
-
-     🔑 RULES:
-       1. Available nam UI eka CLEAN — kisi message ekak nathi.
-       2. Message pennanne unavailable / genuine error welawata WITHARAI.
-       3. Dedicated endpoint eka fail unoth (400/500/network/404),
-          GET /api/bookings eken client-side overlap check eka run wenawa
-          — SAME-DAY booking walatawath hariyata wada karanawa.
-       4. Fallback ekath fail unoth WITHARAI soft warning eka pennanawa
-          (booking eka block karanne na — backend eka confirm time eke
-          re-check karanawa).
-     ================================================================= */
+  // ===== AVAILABILITY CHECK =====
+  // Runs a debounced availability check whenever the dates are valid.
+  // Rules:
+  //   1. Keep the UI clean when the equipment is available - only real
+  //      conflicts or genuine errors show a message.
+  //   2. If the dedicated endpoint fails, fall back to a client-side overlap
+  //      check against GET /api/bookings (works for same-day bookings too).
+  //   3. If the fallback also fails, show a soft warning without blocking the
+  //      booking - the backend re-checks at confirmation time.
+  // A request id plus a 500ms debounce prevent stale or excess responses.
   useEffect(() => {
     const hasValidDates =
       startDate &&
@@ -708,7 +712,7 @@ function ItemDetails() {
       setCheckError('');
 
       try {
-        // ---- Attempt 1: dedicated availability endpoint ----
+        // Attempt 1: dedicated availability endpoint
         const response = await axios.post(`${API_URL}/bookings/check-availability`, {
           equipmentId: item._id,
           startDate,
@@ -726,7 +730,7 @@ function ItemDetails() {
               'This equipment is already booked for the selected dates.'
           );
         } else {
-          // ✅ Available — clean UI, button enable witharai
+          // Available - keep the UI clean and just enable the button
           setIsAvailable(true);
           setCheckError('');
         }
@@ -739,7 +743,7 @@ function ItemDetails() {
           endpointErr?.response?.status || endpointErr
         );
 
-        // ---- Attempt 2: client-side fallback via GET /api/bookings ----
+        // Attempt 2: client-side fallback via GET /api/bookings
         try {
           const fallback = await axios.get(`${API_URL}/bookings`);
           if (requestId !== availabilityRequestId.current) return;
@@ -763,7 +767,7 @@ function ItemDetails() {
           if (requestId !== availabilityRequestId.current) return;
 
           console.error('Availability fallback also failed', fallbackErr);
-          // Soft warning WITHARAI — block karanne na
+          // Soft warning only - do not block the booking
           setIsAvailable(true);
           setCheckError(
             'Could not verify availability right now — it will be re-checked when you confirm.'
@@ -778,7 +782,7 @@ function ItemDetails() {
 
   const slides = useMemo(() => (item ? buildGallery(item, getMainImage(item)) : []), [item]);
 
-  // ⭐ Category-specific features — item එක load වුනාම මෙතනම calculate වෙනවා
+  // Category-specific features, computed once the item has loaded
   const itemFeatures = useMemo(() => (item ? getFeaturesForItem(item) : []), [item]);
 
   const canBook =
@@ -789,6 +793,8 @@ function ItemDetails() {
     isAvailable &&
     !isChecking;
 
+  // Validates booking preconditions, prompts guests to sign in, then
+  // navigates to the booking form with the selected equipment and dates
   const handleBooking = () => {
     if (!user) {
       setAuthPromptOpen(true);
@@ -832,6 +838,7 @@ function ItemDetails() {
     );
   }
 
+  // Date input styling: red accents on error/unavailable, green on focus otherwise
   const dateInputCls = (hasError) =>
     `w-full bg-[#0a0a0a] border rounded-xl py-3 px-4 text-sm text-white focus:outline-none transition-all [color-scheme:dark] cursor-pointer ${
       hasError || !isAvailable
@@ -847,7 +854,7 @@ function ItemDetails() {
 
       <div className="pt-32 pb-24 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex-grow relative z-10">
 
-        {/* ========== Breadcrumbs ========== */}
+        {/* ===== BREADCRUMBS ===== */}
         <div className="hero-down flex flex-wrap items-center gap-2 text-xs text-gray-500 mb-8 font-medium tracking-wide uppercase">
           <Link to="/" className="hover:text-white transition-colors">Home</Link>
           <span>/</span>
@@ -862,15 +869,15 @@ function ItemDetails() {
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
 
-          {/* ========== Gallery ========== */}
+          {/* ===== GALLERY ===== */}
           <div className="lg:col-span-6 hero-up">
             <ImageGallery key={item._id} slides={slides} name={item.name} status={item.status} setIsLightboxOpen={setIsLightboxOpen} />
           </div>
 
-          {/* ========== Details Column ========== */}
+          {/* ===== DETAILS COLUMN ===== */}
           <div className="lg:col-span-6 flex flex-col pt-2">
 
-            {/* Title block */}
+            {/* ===== TITLE BLOCK ===== */}
             <div className="hero-up-1 mb-4">
               <span className="inline-block text-[#43B062] text-[10px] font-bold bg-[#43B062]/10 px-3 py-1.5 rounded-lg border border-[#43B062]/30 uppercase tracking-widest mb-3 shadow-[0_0_10px_rgba(67,176,98,0.1)]">
                 {item.category}
@@ -893,7 +900,7 @@ function ItemDetails() {
               {item.description || 'High-quality rental equipment. Fully tested, tuned, and ready for your next gig or studio session. Experience premium sound with our top-tier gear.'}
             </p>
 
-            {/* ========== Booking Card ========== */}
+            {/* ===== BOOKING CARD ===== */}
             <Reveal>
               <div className="bg-[#131313]/80 backdrop-blur-xl border border-white/10 p-6 lg:p-8 rounded-3xl shadow-2xl relative overflow-hidden">
                 <div className="absolute -top-10 -right-10 w-32 h-32 bg-[#43B062] blur-[60px] opacity-20 pointer-events-none"></div>
@@ -947,7 +954,7 @@ function ItemDetails() {
                   </div>
                 )}
 
-                {/* ❌ Error — unavailable / genuine failure welawata WITHARAI */}
+                {/* Error shown only for real conflicts or genuine verification failures */}
                 {!isChecking && checkError && (
                   <div className="mb-6 bg-red-500/10 border border-red-500/30 p-3 rounded-lg flex items-start gap-2">
                     <FiAlertCircle className="text-red-400 shrink-0 mt-0.5" size={16} />
@@ -982,7 +989,7 @@ function ItemDetails() {
               </div>
             </Reveal>
 
-            {/* ========== Features (⭐ Category-specific) ========== */}
+            {/* ===== FEATURES ===== */}
             <Reveal delay="delay-100" className="pt-10">
               <h3 className="text-white font-bold mb-5 text-lg">What's Included &amp; Features</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm text-gray-300">
@@ -999,7 +1006,7 @@ function ItemDetails() {
           </div>
         </div>
 
-        {/* ========== Similar Items ========== */}
+        {/* ===== SIMILAR ITEMS ===== */}
         {similarItems.length > 0 && (
           <Reveal>
             <div className="mt-24 pt-12 border-t border-white/10">
@@ -1042,7 +1049,7 @@ function ItemDetails() {
 
       <Footer />
 
-      {/* Guest Book Now → Sign In / Sign Up popup */}
+      {/* Guest "Book Now" click triggers a Sign In / Sign Up prompt */}
       <AuthRequiredModal
         open={authPromptOpen}
         onClose={() => setAuthPromptOpen(false)}

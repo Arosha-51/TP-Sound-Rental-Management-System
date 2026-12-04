@@ -1,10 +1,9 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 
-// ============================================
-// Phone number normalizer (Sri Lanka format)
+// ===== PHONE NORMALIZER =====
+// Normalizes Sri Lankan phone numbers to the local 07XXXXXXXX format.
 // 0771234567 / +94771234567 / 94771234567 → 0771234567
-// ============================================
 const normalizePhone = (phone) => {
   if (!phone || typeof phone !== 'string') return phone; // guard: undefined/null/object safe
   let p = phone.replace(/[\s\-()]/g, '');
@@ -15,9 +14,7 @@ const normalizePhone = (phone) => {
   return p;
 };
 
-// ============================================
-// User Schema
-// ============================================
+// ===== USER SCHEMA =====
 const userSchema = new mongoose.Schema(
   {
     name: {
@@ -60,6 +57,8 @@ const userSchema = new mongoose.Schema(
       },
     },
 
+    // NIC is mandatory for customers (used on rental contracts) but not for
+    // the proprietor account. Accepts old (9 digits + V/X) and new (12 digit) formats.
     nic: {
       type: String,
       required: [
@@ -94,11 +93,11 @@ const userSchema = new mongoose.Schema(
       default: null,
     },
 
-    // 🆕 Notification preferences — Email Alerts toggle eken control karanawa
+    // Per-user notification settings; email alerts can be toggled off
     notificationPrefs: {
       emailAlerts: {
         type: Boolean,
-        default: true, // toggle ON by default — customer one nam OFF karanna puluwan
+        default: true, // enabled by default
       },
     },
   },
@@ -107,9 +106,10 @@ const userSchema = new mongoose.Schema(
   }
 );
 
-// ============================================
-// PRE-SAVE HOOK (single, merged)
-// ============================================
+// ===== PRE-SAVE HOOK =====
+// Single merged hook that runs before every save: it normalizes the phone
+// number and hashes the password with bcrypt. Both steps are guarded by
+// isModified so untouched fields are never re-processed.
 userSchema.pre('save', async function () {
   // --- Phone normalization ---
   if (this.isModified('phone') && this.phone && typeof this.phone === 'string') {
@@ -123,9 +123,10 @@ userSchema.pre('save', async function () {
   }
 });
 
-// ============================================
-// PRE-FINDONE HOOK
-// ============================================
+// ===== PRE-FINDONE HOOK =====
+// Rewrites the phone number in findOne queries to the normalized format,
+// so a login lookup using +94... still matches the stored 07... document.
+// Failures are logged instead of thrown to avoid breaking the query.
 userSchema.pre('findOne', async function () {
   try {
     const query = this.getQuery();
@@ -137,17 +138,16 @@ userSchema.pre('findOne', async function () {
   }
 });
 
-// ============================================
-// Password compare
-// ============================================
+// ===== PASSWORD COMPARE =====
 userSchema.methods.matchPassword = async function (enteredPassword) {
   if (!enteredPassword || !this.password) return false;
   return bcrypt.compare(enteredPassword, this.password);
 };
 
-// ============================================
-// Duplicate (E11000) error helpers
-// ============================================
+// ===== DUPLICATE (E11000) ERROR HELPERS =====
+// Maps MongoDB duplicate-key errors to user-friendly messages based on
+// which field collided, plus an aggregate that audits existing duplicate
+// phone records in the collection.
 userSchema.statics.isDuplicateError = function (err) {
   return err && err.code === 11000;
 };

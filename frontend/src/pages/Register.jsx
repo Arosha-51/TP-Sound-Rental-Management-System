@@ -9,9 +9,9 @@ import {
   FiShield, FiCheck
 } from 'react-icons/fi';
 
-/* =====================================================================
-   BUTTON RIPPLE HOOK (shared by ActionButton / GhostButton)
-   ===================================================================== */
+// ===== RIPPLE HOOK =====
+// Shared click-ripple effect used by both button variants. Tracks ripple
+// position/state and auto-cleans each one after its 600ms animation ends.
 function useRipple() {
   const [ripples, setRipples] = useState([]);
   const spawn = (e) => {
@@ -29,9 +29,8 @@ function useRipple() {
   return { ripples, spawn };
 }
 
-/* =====================================================================
-   BRAND MARK (shared logo block — otp/form dona eken eken repeat wenne naa)
-   ===================================================================== */
+// ===== BRAND MARK =====
+// Logo + business name block, reused by both registration and OTP screens.
 function BrandMark({ onClick }) {
   return (
     <div
@@ -47,9 +46,8 @@ function BrandMark({ onClick }) {
   );
 }
 
-/* =====================================================================
-   ACTION BUTTON (neon — hover lift + shine + click ripple)
-   ===================================================================== */
+// ===== ACTION BUTTON =====
+// Neon primary button: hover lift + shine sweep + click ripple.
 function ActionButton({ children, onClick, type = 'button', disabled = false, full = false, className = '', ...props }) {
   const { ripples, spawn } = useRipple();
 
@@ -87,9 +85,8 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
   );
 }
 
-/* =====================================================================
-   GHOST BUTTON — premium border glow + icon slide + ripple
-   ===================================================================== */
+// ===== GHOST BUTTON =====
+// Secondary outline button with a green glow sweep and green-tinted ripple.
 function GhostButton({ children, onClick, disabled = false, full = true, className = '', ...props }) {
   const { ripples, spawn } = useRipple();
 
@@ -128,9 +125,9 @@ function GhostButton({ children, onClick, disabled = false, full = true, classNa
   );
 }
 
-/* =====================================================================
-   OTP INPUT (6-digit boxes — auto focus, paste, subtle zoom on focus)
-   ===================================================================== */
+// ===== OTP INPUT =====
+// Six single-digit boxes behaving as one field: auto-advance on type,
+// backspace moves back, arrow-key navigation, and 6-digit paste support.
 function OtpInput({ value, onChange, error }) {
   const inputsRef = useRef([]);
   const digits = value.padEnd(6, ' ').slice(0, 6).split('');
@@ -203,6 +200,10 @@ function OtpInput({ value, onChange, error }) {
   );
 }
 
+// ===== REGISTER PAGE =====
+// Two-step signup: (1) collect user details with live email/phone/NIC
+// validation, (2) email OTP verification with resend throttling and attempt
+// limiting. Auth actions (register/verifyOtp/resendOtp) come from AuthContext.
 const Register = () => {
   const [step, setStep] = useState('form'); // 'form' | 'otp'
 
@@ -234,14 +235,16 @@ const Register = () => {
   const toast = useToast();
   const navigate = useNavigate();
 
+  // Only mainstream providers are allowed so OTP mails reliably deliver
   const ALLOWED_DOMAINS = [
     'gmail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'icloud.com',
     'aol.com', 'protonmail.com', 'zoho.com', 'yandex.com', 'mail.com'
   ];
+  // Sri Lankan formats: +94xxxxxxxxx / 07xxxxxxxx; NIC: 12 digits or 9 + V/X
   const SL_PHONE_REGEX = /^(?:\+94|0)?7[0-9]{8}$/;
   const SL_NIC_REGEX = /^(?:\d{12}|\d{9}[VvXx])$/;
 
-  /* ---------- Resend countdown (bg only — UI eke pennanne naa) ---------- */
+  // Background resend countdown; runs silently without any visible progress UI
   const startResendTimer = useCallback((seconds = 60) => {
     setResendTimer(seconds);
     if (timerRef.current) clearInterval(timerRef.current);
@@ -261,6 +264,7 @@ const Register = () => {
     timerRef.current && clearInterval(timerRef.current);
   }, []);
 
+  // Field inputs get inline validation as the user types
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData({ ...formData, [name]: value });
@@ -291,7 +295,9 @@ const Register = () => {
     }
   };
 
-  /* STEP 1 → Register → OTP Email */
+  // ===== STEP 1: SUBMIT DETAILS, SEND OTP =====
+  // Validates inline errors and password match, then calls register(). On
+  // success, primes OTP state and moves to the verification step.
   const handleSubmit = async (e) => {
     e.preventDefault();
 
@@ -322,7 +328,9 @@ const Register = () => {
     setIsLoading(false);
   };
 
-  /* STEP 2 → Verify OTP */
+  // ===== STEP 2: VERIFY OTP =====
+  // Full 6 digits required; failed attempts decrement the counter and clear
+  // the input. Expired attempts prompt the user to request a fresh code.
   const handleVerifyOtp = async () => {
     if (otp.length < 6) {
       setOtpError('Please enter all 6 digits');
@@ -348,7 +356,8 @@ const Register = () => {
     setIsLoading(false);
   };
 
-  /* Resend OTP */
+  // ===== RESEND OTP =====
+  // Throttled by resendTimer; resets attempts and restarts the 60s cooldown.
   const handleResendOtp = async () => {
     if (resendTimer > 0) return;
     setIsLoading(true);
@@ -365,7 +374,6 @@ const Register = () => {
     setIsLoading(false);
   };
 
-  /* Back to form */
   const handleBackToForm = () => {
     if (timerRef.current) clearInterval(timerRef.current);
     setStep('form');
@@ -377,7 +385,7 @@ const Register = () => {
   return (
     <div className="h-screen w-full bg-[#0f0f0f] flex overflow-hidden font-sans">
 
-      {/* ─────────────── LEFT SIDE — Premium Image ─────────────── */}
+      {/* ===== LEFT SIDE — FLOW IMAGE ===== */}
       <div className="hidden lg:flex lg:w-1/2 relative bg-black overflow-hidden">
         <img
           src="https://images.unsplash.com/photo-1525201548942-d8732f6617a0?q=80&w=2070&auto=format&fit=crop"
@@ -397,7 +405,7 @@ const Register = () => {
         </div>
       </div>
 
-      {/* ─────────────── RIGHT SIDE ─────────────── */}
+      {/* ===== RIGHT SIDE — FORM / OTP ===== */}
       <div
         className={`w-full lg:w-1/2 h-full relative flex flex-col items-center ${
           step === 'form'
@@ -406,7 +414,7 @@ const Register = () => {
         }`}
       >
 
-        {/* →→→ OTP STEP: ekma glass card ekak inside — mulu height eken center ←←← */}
+        {/* ===== OTP STEP ===== */}
         {step === 'otp' && (
           <div className="relative w-full max-w-md px-6">
             {/* soft ambient glow behind card */}
@@ -434,7 +442,7 @@ const Register = () => {
                 error={!!otpError}
               />
 
-              {/* Error / security hint — fixed height (layout jump eka naa) */}
+              {/* Error / security hint — fixed height so it never shifts the layout */}
               <p className={`h-4 mt-3.5 text-xs flex items-center justify-center gap-1.5 ${otpError ? 'text-red-400' : 'text-gray-500'}`}>
                 {otpError ? (
                   <>
@@ -480,7 +488,7 @@ const Register = () => {
               {/* Divider */}
               <div className="w-12 h-px bg-gradient-to-r from-transparent via-white/10 to-transparent my-5"></div>
 
-              {/* Back — ghost, same visual language */}
+              {/* Back */}
               <GhostButton onClick={handleBackToForm} disabled={isLoading}>
                 <FiSkipBack size={16} className="transition-transform duration-300 group-hover/ghost:-translate-x-1" />
                 Back to Registration
@@ -489,7 +497,7 @@ const Register = () => {
           </div>
         )}
 
-        {/* →→→ FORM STEP ←←← */}
+        {/* ===== FORM STEP ===== */}
         {step === 'form' && (
           <div className="w-full max-w-md px-6 py-10 z-20">
             {/* Brand */}
@@ -632,7 +640,7 @@ const Register = () => {
         )}
       </div>
 
-      {/* ─────────────── TERMS & CONDITIONS MODAL ─────────────── */}
+      {/* ===== TERMS & CONDITIONS MODAL ===== */}
       {showTerms && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
           <div className="bg-[#131313]/90 backdrop-blur-xl border border-white/10 rounded-2xl w-full max-w-xl shadow-2xl relative flex flex-col max-h-[80vh] animate-fade-in-up">

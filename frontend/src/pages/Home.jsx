@@ -9,7 +9,7 @@ import { useToast } from '../context/ToastContext';
 
 import homepageImg from '../assets/Homepageimg.jpg';
 
-// Image imports for fallback
+// Local gear images used as fallbacks when no imageUrl is stored on the record
 import maxtoneDrumKit from '../assets/Gear_Maxtone_Drum_Kit.jpg';
 import blackLesPaul from '../assets/Gear_Black_LesPaul_Guitar.jpg';
 import korgMixer from '../assets/Gear_KORG_KMX8_Mixer.jpg';
@@ -20,6 +20,8 @@ import yamahaKeyboard from '../assets/Gear_Yamaha_Keyboards.jpg';
 import samsonMixer from '../assets/Gear_Samson_MIX10_Mixer.jpg';
 import whoweareImg from '../assets/whoweare.jpg';
 
+/* Matches seeded equipment names to bundled images so every catalog
+   card has a visual even if imageUrl is missing on the record. */
 const imageMap = {
   'KORG KMX-8 Audio Mixer': korgMixer,
   'Black Les Paul Style Electric Guitar': blackLesPaul,
@@ -35,11 +37,11 @@ const DEFAULT_IMAGE = 'https://images.unsplash.com/photo-1511671782779-c97d3d27a
 const API_URL = 'http://localhost:5000/api';
 
 /* =====================================================================
-   CONTACT FORM CONFIG (FormSubmit — no backend needed)
-   Client inbox: tpsound.info@gmail.com
-   ⚠️ FIRST-TIME ACTIVATION: පළවෙනි පාර submit කරද්දී FormSubmit එකෙන්
-   activation email එකක් මේ address එකට එනවා — inbox එකේ link එක
-   click කරාම ඉස්සරහට හැම message එකක්ම එනවා. (පාරක් විතරයි ඕන)
+   CONTACT FORM (FormSubmit AJAX — no backend required)
+   Submissions are emailed straight to the client's inbox: tpsound.info@gmail.com
+   FIRST-TIME ACTIVATION: the very first submission triggers an
+   activation email from FormSubmit to that address; clicking the
+   confirmation link once enables delivery of all future messages.
    ===================================================================== */
 const CLIENT_EMAIL = 'tpsound.info@gmail.com';
 const FORMSUBMIT_URL = `https://formsubmit.co/ajax/${CLIENT_EMAIL}`;
@@ -70,8 +72,9 @@ function ActionButton({ children, onClick, variant = 'solid', className = '', ..
       'hover:shadow-[0_12px_28px_-8px_rgba(67,176,98,0.35),inset_0_0_20px_rgba(67,176,98,0.08)]',
   };
 
+  /* Click feedback: spawns a ripple centered on the click point, sized
+     to cover the button, and cleans it up after the animation ends. */
   const handleClick = (e) => {
-    // ripple position from click point
     const rect = e.currentTarget.getBoundingClientRect();
     const size = Math.max(rect.width, rect.height) * 2;
     const ripple = {
@@ -108,16 +111,23 @@ function ActionButton({ children, onClick, variant = 'solid', className = '', ..
   );
 }
 
+/* =====================================================================
+   HOME PAGE — hero, featured gear, about, FAQ, and contact sections
+   Fetches the first four equipment items for the catalog preview,
+   renders static marketing content, and handles the contact form
+   submission through FormSubmit. Section reveal animations run via an
+   IntersectionObserver for a scroll-triggered entrance effect.
+   ===================================================================== */
 function Home() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { showToast } = useToast(); // ✅ ToastContext — success/error/info toasts (glass card + sound)
+  const { showToast } = useToast();
   const [equipment, setEquipment] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const [openFaq, setOpenFaq] = useState(null);
 
-  /* ===== Contact form state (FormSubmit integration) ===== */
+  // ===== CONTACT FORM STATE =====
   const [contactForm, setContactForm] = useState({
     name: '',
     phone: '',
@@ -130,10 +140,13 @@ function Home() {
     setContactForm({ ...contactForm, [e.target.name]: e.target.value });
   };
 
+  /* Submits the inquiry to FormSubmit, which emails the client directly.
+     Validates required fields client-side first so users get instant
+     feedback instead of a silent failure. */
   const handleContactSubmit = async (e) => {
     e.preventDefault();
 
-    // ---------- Client-side validation (API ekata yanata kalin) ----------
+    // Client-side validation before posting to the API
     if (!contactForm.name.trim()) {
       showToast('error', 'Name Required', 'Please enter your full name before sending.');
       return;
@@ -166,7 +179,7 @@ function Home() {
         },
         { headers: { 'Content-Type': 'application/json', Accept: 'application/json' } }
       );
-      // ✅ Success — fancy toast + form reset
+      // Success toast + reset the form for the next inquiry
       showToast('success', 'Message Sent! 🎵', "Thanks for reaching out — we'll get back to you shortly.");
       setContactForm({ name: '', phone: '', email: '', message: '' });
     } catch (err) {
@@ -185,7 +198,7 @@ function Home() {
     { q: "What happens if the equipment is damaged?", a: "Any damage will be assessed upon return. Repair or replacement costs will be deducted from your security deposit. If the cost exceeds the deposit, you will be billed for the difference." }
   ];
 
-  /* ===== About Us — feature highlights (unique description per point) ===== */
+  // ===== ABOUT US — FEATURE HIGHLIGHTS (unique description per point) =====
   const features = [
     {
       title: 'Premium Gear',
@@ -201,10 +214,14 @@ function Home() {
     },
   ];
 
+  /* Toggle behavior: clicking the open question collapses it back to null. */
   const toggleFaq = (index) => {
     setOpenFaq(openFaq === index ? null : index);
   };
 
+  /* Fetch the first four equipment items for the featured gear preview.
+     ShowToast is intentionally omitted from the dependency array so the
+     fetch runs only once on mount. */
   useEffect(() => {
     const fetchEquipment = async () => {
       try {
@@ -221,6 +238,9 @@ function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /* Deep-link scroll: if the route was pushed with a scrollTo state,
+     smooth-scroll to that section once loading completes, then clear
+     the state so revisits to the page don't re-scroll. */
   useEffect(() => {
     if (location.state?.scrollTo && !loading) {
       const timer = setTimeout(() => {
@@ -234,6 +254,9 @@ function Home() {
     }
   }, [location.state, loading]);
 
+  /* Adds the 'active' class to .reveal elements as they enter the
+     viewport. Re-run when catalog or FAQ content changes so newly
+     rendered elements are also observed. */
   useEffect(() => {
     const observer = new IntersectionObserver((entries) => {
       entries.forEach(entry => {
@@ -258,7 +281,7 @@ function Home() {
     <div className="min-h-screen bg-[#0f0f0f] text-white font-sans flex flex-col relative">
       <Navbar />
 
-      {/* HERO SECTION */}
+      {/* ===== HERO SECTION ===== */}
       <section id="home" className="relative w-full h-screen flex items-center pt-20">
         <div
           className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-60"
@@ -295,7 +318,7 @@ function Home() {
         </div>
       </section>
 
-      {/* CATALOG PREVIEW SECTION */}
+      {/* ===== CATALOG PREVIEW SECTION ===== */}
       <section id="catalog-preview" className="min-h-screen pt-32 pb-12 flex flex-col justify-center bg-[#0f0f0f] relative">
         <div className="max-w-7xl mx-auto px-6 w-full">
           <div className="text-center mb-8 reveal">
@@ -353,7 +376,7 @@ function Home() {
         </div>
       </section>
 
-      {/* ABOUT US SECTION */}
+      {/* ===== ABOUT US SECTION ===== */}
       <section id="about" className="min-h-screen pt-32 pb-12 flex flex-col justify-center bg-[#0a0a0a] border-y border-[#2a2a2a] relative">
         <div className="max-w-7xl mx-auto px-6 grid grid-cols-1 lg:grid-cols-2 gap-12 items-center w-full">
           <div className="reveal">
@@ -393,7 +416,7 @@ function Home() {
         </div>
       </section>
 
-      {/* FAQ SECTION */}
+      {/* ===== FAQ SECTION (accordion) ===== */}
       <section id="faq" className="min-h-screen pt-32 pb-12 flex flex-col justify-center bg-[#0f0f0f] relative">
         <div className="max-w-4xl mx-auto px-6 w-full">
           <div className="text-center mb-8 reveal">
@@ -439,7 +462,7 @@ function Home() {
         </div>
       </section>
 
-      {/* CONTACT US SECTION */}
+      {/* ===== CONTACT US SECTION ===== */}
       <section id="contact" className="min-h-screen pt-32 pb-12 flex flex-col justify-center bg-[#0a0a0a] border-t border-[#2a2a2a] relative">
         <div className="max-w-5xl mx-auto px-6 w-full">
           <div className="text-center mb-8 reveal">
@@ -452,6 +475,7 @@ function Home() {
 
           <div className="bg-[#131313] border border-[#2a2a2a] rounded-2xl overflow-hidden flex flex-col md:flex-row shadow-xl reveal delay-100">
 
+            {/* Info panel */}
             <div className="bg-[#0f0f0f] p-8 md:w-2/5 border-b md:border-b-0 md:border-r border-[#2a2a2a] relative overflow-hidden flex flex-col justify-center">
               <div className="absolute top-0 right-0 w-32 h-32 bg-[#43B062] rounded-full blur-[80px] opacity-10"></div>
 
@@ -491,10 +515,11 @@ function Home() {
               </div>
             </div>
 
+            {/* Inquiry form — FormSubmit sends entries directly to the client's email */}
             <div className="p-8 md:w-3/5 bg-[#131313]">
               <h3 className="text-lg font-bold text-white mb-4">Send us a Message</h3>
 
-              {/* ✅ Success/Error feedback dan FancyToast eken danenawa — inline banners ain kala */}
+              {/* Success/error feedback is handled via toast notifications */}
 
               <form onSubmit={handleContactSubmit} className="space-y-3">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

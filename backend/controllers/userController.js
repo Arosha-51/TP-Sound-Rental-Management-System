@@ -1,9 +1,9 @@
 const User = require('../models/User');
 const Booking = require('../models/Booking');
 
-// ============================================
-// Phone normalizer — User.js schema eke thiyena eka
-// ============================================
+// ===== PHONE NORMALIZER =====
+// Matches the storage format in the User schema (07XXXXXXXX). Strips
+// spaces/dashes/brackets and converts +94 / 94-prefixed numbers to local form.
 const normalizePhone = (phone) => {
   if (!phone || typeof phone !== 'string') return phone;
   let p = phone.replace(/[\s\-()]/g, '');
@@ -12,9 +12,9 @@ const normalizePhone = (phone) => {
   return p;
 };
 
-// ============================================
-// Friendly error handler
-// ============================================
+// ===== SHARED ERROR HANDLER =====
+// Maps Mongo duplicate-key (code 11000) and validation errors to friendly
+// 409/400 responses; anything else falls through to a generic 500.
 const handleUserError = (res, err, defaultMsg = 'Server error. Please try again later.') => {
   if (err && err.code === 11000) {
     const field = Object.keys(err.keyValue || {})[0] || 'field';
@@ -30,11 +30,10 @@ const handleUserError = (res, err, defaultMsg = 'Server error. Please try again 
   return res.status(500).json({ message: defaultMsg });
 };
 
-// ============================================
-// 🆕 @desc Update notification preferences (Email Alerts toggle)
-// @route PUT /api/users/notification-prefs
-// @access Private (JWT protected)
-// ============================================
+// ===== UPDATE NOTIFICATION PREFERENCES =====
+// @route   PUT /api/users/notification-prefs
+// @access  Private (JWT protected)
+// Toggles the email-alert flag for the logged-in user.
 const updateNotificationPrefs = async (req, res) => {
   try {
     const { emailAlerts } = req.body;
@@ -64,11 +63,9 @@ const updateNotificationPrefs = async (req, res) => {
   }
 };
 
-// ============================================
-// 🆕 @desc Get notification preferences
-// @route GET /api/users/notification-prefs
-// @access Private (JWT protected)
-// ============================================
+// ===== GET NOTIFICATION PREFERENCES =====
+// @route   GET /api/users/notification-prefs
+// @access  Private (JWT protected)
 const getNotificationPrefs = async (req, res) => {
   try {
     const user = await User.findById(req.user._id).select('notificationPrefs');
@@ -81,9 +78,10 @@ const getNotificationPrefs = async (req, res) => {
   }
 };
 
-// ============================================
-// Get all customers (Admin only) — Screen #16 Customer Directory
-// ============================================
+// ===== GET ALL CUSTOMERS =====
+// Screen #16 — Customer Directory (admin only). Enriches each customer in
+// memory with rental count, total spend on completed bookings, and an
+// Active/Inactive status based on Approved/Active bookings.
 const getCustomers = async (req, res) => {
   try {
     const customers = await User.find({ role: 'customer' })
@@ -112,9 +110,9 @@ const getCustomers = async (req, res) => {
   }
 };
 
-// ============================================
-// Upload / Update profile photo (base64)
-// ============================================
+// ===== UPLOAD PROFILE PHOTO =====
+// Accepts a base64 data URL. Size check is on the string length (~2MB
+// after base64 overhead).
 const uploadProfilePhoto = async (req, res) => {
   try {
     const { profileImage } = req.body;
@@ -149,9 +147,10 @@ const uploadProfilePhoto = async (req, res) => {
   }
 };
 
-// ============================================
-// Update logged-in user's own profile
-// ============================================
+// ===== UPDATE OWN PROFILE =====
+// Whitelisted-field update; users may only change their own record.
+// Phone edits are normalized, format-checked, and verified unique before
+// being applied.
 const updateUserProfile = async (req, res) => {
   try {
     if (req.user._id.toString() !== req.params.id) {
@@ -213,9 +212,8 @@ const updateUserProfile = async (req, res) => {
   }
 };
 
-// ============================================
-// Get user profile (own or proprietor)
-// ============================================
+// ===== GET USER PROFILE =====
+// Own profile, or the proprietor viewing any customer record.
 const getUserProfile = async (req, res) => {
   try {
     if (req.user._id.toString() !== req.params.id && req.user.role !== 'proprietor') {
@@ -232,9 +230,9 @@ const getUserProfile = async (req, res) => {
   }
 };
 
-// ============================================
-// Delete logged-in user's own account
-// ============================================
+// ===== DELETE OWN ACCOUNT =====
+// Refuses deletion while active/pending bookings exist, then wipes the
+// user's booking history and the account itself.
 const deleteUserAccount = async (req, res) => {
   try {
     if (req.user._id.toString() !== req.params.id) {
@@ -267,9 +265,8 @@ const deleteUserAccount = async (req, res) => {
   }
 };
 
-// ============================================
-// Change password (logged-in user)
-// ============================================
+// ===== CHANGE PASSWORD =====
+// Requires the current password; the pre-save hook hashes the new one.
 const changePassword = async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body;
@@ -310,6 +307,6 @@ module.exports = {
   getUserProfile,
   deleteUserAccount,
   changePassword,
-  updateNotificationPrefs, // 🆕
-  getNotificationPrefs,    // 🆕
+  updateNotificationPrefs,
+  getNotificationPrefs,
 };

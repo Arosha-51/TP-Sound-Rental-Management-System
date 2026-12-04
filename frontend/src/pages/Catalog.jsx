@@ -32,11 +32,14 @@ const imageMap = {
 const DEFAULT_IMAGE = 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?q=80&w=1000&auto=format&fit=crop';
 const API_URL = 'http://localhost:5000/api';
 
+// Resolves the display image for an item: custom upload, local asset
+// fallback by name, or a generic placeholder when nothing matches.
 const getMainImage = (eq) => eq.imageUrl || imageMap[eq.name] || DEFAULT_IMAGE;
 
-/* =====================================================================
-   LOCAL ACTION BUTTON (NeonButton replacement — self-contained)
-   ===================================================================== */
+// ===== ACTION BUTTON (Self-contained NeonButton replacement) =====
+// Renders a neon-green button with a hover shine sweep and click ripples.
+// Ripple position is computed from the pointer coordinates at click time,
+// and each ripple is removed via timeout once its animation completes.
 function ActionButton({ children, onClick, type = 'button', disabled = false, full = false, className = '', ...props }) {
   const [ripples, setRipples] = useState([]);
 
@@ -84,11 +87,16 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
   );
 }
 
+// ===== CATALOG PAGE =====
+// Public-facing equipment grid. Fetches all gear from the backend and filters
+// it client-side by category and search term. Category and search are kept in
+// URL search params so filtered views can be shared, bookmarked, or restored
+// on refresh. Guests hitting "Book Now" are gated behind a sign-in prompt.
 function Catalog() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // Auth check — guest Book Now eka gate karanna
+  // Auth check — used to gate "Book Now" for guest visitors.
   const auth = useAuth();
   const { user } = auth || {};
 
@@ -102,7 +110,8 @@ function Catalog() {
   const [searchTerm, setSearchTerm] = useState(searchParam);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
 
-  // URL search param eka change unama state ekata sync
+  // Keep local state in sync when URL params change externally
+  // (e.g. a shared link or Navbar search navigating to this page).
   useEffect(() => {
     setSearchTerm(searchParam);
   }, [searchParam]);
@@ -111,6 +120,8 @@ function Catalog() {
     setSelectedCategory(categoryParam);
   }, [categoryParam]);
 
+  // Loads the full equipment list once on mount. Errors surface as an
+  // inline message since the page cannot render without inventory data.
   useEffect(() => {
     const fetchEquipment = async () => {
       try {
@@ -127,6 +138,8 @@ function Catalog() {
     fetchEquipment();
   }, []);
 
+  // Scroll-reveal via IntersectionObserver. Re-initialized on every filter or
+  // search change so newly rendered cards still animate into view.
   useEffect(() => {
     const observer = new IntersectionObserver((entries) => {
       entries.forEach(entry => {
@@ -142,7 +155,8 @@ function Catalog() {
 
   const categories = ['All', 'Guitars & Basses', 'Keyboards & Synth', 'Drums & Percussion', 'PA & Lighting'];
 
-  // URL params helper — category + search dekama preserve karala set karanawa
+  // Writes both category and search into the URL params so a filtered
+  // catalog view is fully shareable and survives a page refresh.
   const updateParams = (cat, term, replace = false) => {
     const params = {};
     if (cat && cat !== 'All') params.category = cat;
@@ -155,13 +169,14 @@ function Catalog() {
     updateParams(cat, searchTerm);
   };
 
-  // Catalog page search input eken type karaddi URL param eka live update (replace — history spam na)
+  // Uses the replace option while typing so the browser history is not
+  // flooded with one entry per keystroke.
   const handleSearchChange = (value) => {
     setSearchTerm(value);
     updateParams(selectedCategory, value, true);
   };
 
-  // Book Now gate — guest nan Sign In popup, logged-in nan ItemDetails ekata
+  // Guests get a Sign In prompt instead of navigating to the details page.
   const handleBookNow = (item) => {
     if (!user) {
       setAuthPromptOpen(true);
@@ -170,6 +185,7 @@ function Catalog() {
     navigate(`/equipment/${item._id}`);
   };
 
+  // Client-side filtering against the full equipment list.
   const filteredEquipment = equipment.filter((item) => {
     const matchCategory = selectedCategory === 'All' || item.category === selectedCategory;
     const searchLower = searchTerm.toLowerCase().trim();
@@ -186,7 +202,7 @@ function Catalog() {
 
       <div className="pt-32 pb-24 max-w-7xl mx-auto px-4 sm:px-6 flex-grow w-full">
 
-        {/* Header Section */}
+        {/* ===== HEADER ===== */}
         <div className="mb-12 reveal">
           <div className="flex items-center gap-4 mb-4">
             <div className="h-[1px] w-8 bg-gray-600"></div>
@@ -208,7 +224,7 @@ function Catalog() {
           </p>
         </div>
 
-        {/* Filters & Search */}
+        {/* ===== FILTERS & SEARCH ===== */}
         <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 mb-12 reveal">
           <div className="flex gap-3 overflow-x-auto pb-2 w-full lg:w-auto hide-scrollbar">
             {categories.map((cat) => (
@@ -245,7 +261,7 @@ function Catalog() {
           </div>
         </div>
 
-        {/* Grid */}
+        {/* ===== EQUIPMENT GRID ===== */}
         {loading ? (
           <Loader size="lg" text="Loading inventory" full />
         ) : error ? (
@@ -264,18 +280,14 @@ function Catalog() {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-6 sm:gap-8">
             {filteredEquipment.map((item, index) => (
-              /* ============================================================
-                 ✅ WHOLE-BOX REVEAL:
-                 Outer wrapper = reveal. Meka nisa IMAGE + content + button
-                 okkoma EKA BOX EKA WIDIYATAMA smooth fade + rise wenawa.
-                 Image eka witharak wenama enne na.
-                 Inner card = hover effects (lift + neon border + glow).
-                 ============================================================ */
               <div
                 key={item._id}
                 className="reveal h-full"
                 style={{ transitionDelay: `${(index % 4) * 100}ms` }}
               >
+                {/* The reveal wrapper sits on the outer div so the image,
+                    content, and button animate together as a single box.
+                    The inner card handles hover lift, neon border, and glow. */}
                 <div
                   className="h-full bg-[#131313] border border-[#2a2a2a] rounded-xl overflow-hidden group flex flex-col
                              transition-[transform,border-color,box-shadow] duration-500 ease-out
@@ -283,7 +295,7 @@ function Catalog() {
                              hover:shadow-[0_20px_40px_-15px_rgba(67,176,98,0.15)]
                              will-change-transform"
                 >
-                  {/* Image — eka card eke kotasak witharai, wenama animate wenne na */}
+                  {/* Image area — navigates to the item's details page. */}
                   <div
                     className="relative aspect-[4/3] bg-[#1a1a1a] overflow-hidden cursor-pointer"
                     onClick={() => navigate(`/equipment/${item._id}`)}
@@ -301,7 +313,7 @@ function Catalog() {
                     </div>
                   </div>
 
-                  {/* Content */}
+                  {/* ===== CARD CONTENT ===== */}
                   <div className="p-5 flex flex-col flex-1">
                     <div className="flex justify-between items-start mb-3">
                       <p className="text-gray-500 text-xs font-semibold tracking-wider">{item.equipmentCode}</p>
@@ -318,6 +330,8 @@ function Catalog() {
                       <p className="text-[#43B062] font-semibold text-xl mb-4">
                         LKR {item.dailyRate.toLocaleString()} <span className="text-gray-500 text-sm font-normal">/ day</span>
                       </p>
+                      {/* Book Now navigates to the details page via the auth gate;
+                          unavailable items keep the button disabled. */}
                       <ActionButton
                         full
                         disabled={item.status !== 'Available'}
@@ -343,7 +357,7 @@ function Catalog() {
 
       <Footer />
 
-      {/* Guest Book Now → Sign In / Sign Up popup */}
+      {/* Sign In / Sign Up prompt shown when a guest clicks Book Now. */}
       <AuthRequiredModal
         open={authPromptOpen}
         onClose={() => setAuthPromptOpen(false)}

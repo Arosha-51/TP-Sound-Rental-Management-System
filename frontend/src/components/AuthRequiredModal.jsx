@@ -2,25 +2,21 @@ import { useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { FiX, FiLogIn, FiUserPlus, FiLock, FiShield } from 'react-icons/fi';
 
-/* =====================================================================
-   AuthRequiredModal — Guest user kenek Book Now click kalama ena popup
-   Professional pattern: browsing free, but booking requires an account
-
-   ✅ v3 UPDATES:
-   - Professional benefit-first copy ("Almost there!") — conversion optimized
-   - Animated entrance (fade backdrop + slide-up card)
-   - ESC key close + body scroll lock
-   - Auto focus first button (keyboard accessibility)
-   - Overlay click closes ONLY when clicked outside the card
-   - Trust footer + neon glow icon
-   - state.from eken login wela passe ara page ekatama walikenna
-   ===================================================================== */
+// ===== AUTH REQUIRED MODAL =====
+// Shown when a guest hits an account-gated action like "Book Now".
+// The pattern here is benefit-first: browsing stays free, so the copy
+// sells the value of an account ("reserve your gear in minutes")
+// rather than blocking the user outright. Captures the current path so
+// the user is returned to the exact page they were on after login.
 function AuthRequiredModal({ open, onClose, feature = 'Book Now' }) {
   const navigate = useNavigate();
   const location = useLocation();
   const cardRef = useRef(null);
 
-  /* ===== ESC close + scroll lock + focus management ===== */
+  // ===== ESC close, scroll lock, focus management =====
+  // Runs the standard a11y setup while the modal is open: ESC to close,
+  // lock background scrolling, and auto-focus the first action button.
+  // The cleanup restores the previous scroll state.
   useEffect(() => {
     if (!open) return;
 
@@ -32,7 +28,6 @@ function AuthRequiredModal({ open, onClose, feature = 'Book Now' }) {
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
-    // Focus first action button (a11y)
     const t = setTimeout(() => {
       const firstBtn = cardRef.current?.querySelector('button');
       if (firstBtn) firstBtn.focus();
@@ -47,9 +42,10 @@ function AuthRequiredModal({ open, onClose, feature = 'Book Now' }) {
 
   if (!open) return null;
 
+  // Close the modal and navigate to login/register, remembering the
+  // current path so the auth flow can redirect back afterwards.
   const goAuth = (path) => {
     onClose();
-    // Login/register wela iyata ara page ekata walikenna (state.from eken)
     navigate(path, { state: { from: location.pathname + location.search } });
   };
 
@@ -73,10 +69,10 @@ function AuthRequiredModal({ open, onClose, feature = 'Book Now' }) {
                    shadow-[0_30px_80px_-20px_rgba(0,0,0,0.8),0_0_60px_-15px_rgba(67,176,98,0.15)]
                    animate-[authSlide_0.35s_cubic-bezier(0.16,1,0.3,1)_forwards]"
       >
-        {/* Top neon line */}
+        {/* ===== TOP NEON ACCENT ===== */}
         <div className="absolute top-0 left-0 w-full h-[2px] bg-gradient-to-r from-transparent via-[#43B062] to-transparent opacity-60" />
 
-        {/* Close X */}
+        {/* Close button */}
         <button
           onClick={onClose}
           aria-label="Close"
@@ -88,7 +84,7 @@ function AuthRequiredModal({ open, onClose, feature = 'Book Now' }) {
         </button>
 
         <div className="p-8 text-center">
-          {/* Lock icon + pulsing glow */}
+          {/* ===== LOCK ICON WITH PULSING GLOW ===== */}
           <div className="relative w-16 h-16 mx-auto mb-5">
             <span className="absolute inset-0 rounded-full bg-[#43B062]/20 blur-xl animate-[authPulse_2.5s_ease-in-out_infinite]" />
             <div className="relative w-16 h-16 rounded-full bg-[#43B062]/10 border border-[#43B062]/30
@@ -97,7 +93,9 @@ function AuthRequiredModal({ open, onClose, feature = 'Book Now' }) {
             </div>
           </div>
 
-          {/* ===== Professional Copy ===== */}
+          {/* ===== HEADLINE & SUB-COPY ===== */}
+          {/* Benefit-first copy keeps the guest in control; the register
+              button is visually primary, since conversion is the goal. */}
           <h2 id="auth-required-title" className="text-2xl font-serif text-white tracking-tight">
             Sign in to continue
           </h2>
@@ -106,7 +104,7 @@ function AuthRequiredModal({ open, onClose, feature = 'Book Now' }) {
             or sign in if you're already a member.
           </p>
 
-          {/* Actions */}
+          {/* ===== ACTION BUTTONS ===== */}
           <div className="flex flex-col gap-3 mt-7">
             <button
               onClick={() => goAuth('/register')}
@@ -140,6 +138,7 @@ function AuthRequiredModal({ open, onClose, feature = 'Book Now' }) {
               I Already Have an Account
             </button>
 
+            {/* Dismiss and keep the guest browsing without an account */}
             <button
               onClick={onClose}
               className="text-gray-500 hover:text-gray-300 text-xs font-medium mt-1 cursor-pointer transition-colors"
@@ -149,7 +148,9 @@ function AuthRequiredModal({ open, onClose, feature = 'Book Now' }) {
           </div>
         </div>
 
-        {/* Trust footer */}
+        {/* ===== TRUST FOOTER ===== */}
+        {/* Small reassurance strip; converts better than security
+            wording buried in body text. */}
         <div className="px-8 pb-7">
           <div className="flex items-center justify-center gap-2 text-[11px] text-gray-500
                           bg-[#0f0f0f] border border-[#2a2a2a] rounded-lg py-2.5 px-3">

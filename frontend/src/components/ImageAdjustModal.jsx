@@ -1,18 +1,19 @@
-// 📸 ImageAdjustModal.jsx — Select karapu image eka preview karala
-// drag + zoom karanna puluwan modal eka. Confirm nam cropped image eka parent ekata yawanna.
-// ✅ Buttons වලට app එකේ ActionButton effect set එකම apply වෙනවා
-//    (shine sweep + ripple + lift/scale + glow shadow)
+// ===== IMAGE ADJUST MODAL =====
+// Lets the user preview a selected image inside a circular crop frame,
+// reposition it by dragging, and zoom via a slider. Confirming returns
+// the offset/zoom values to the parent, which applies the final crop.
+// Buttons reuse the app-wide ActionButton effect set (shine sweep +
+// ripple + lift/scale + glow shadow).
 
 import { useRef, useState, useEffect } from 'react';
 import { FiX } from 'react-icons/fi';
 
 const FRAME = 200; // preview frame size (px)
 
-/* =====================================================================
-   EFFECT BUTTON — ActionButton එකේ effects (ripple + shine sweep +
-   lift/scale) cancel/confirm buttons වලටත් ගේන්න self-contained
-   local button එකක්. variant: 'ghost' (Cancel) | 'primary' (Confirm)
-   ===================================================================== */
+// ===== EFFECT BUTTON =====
+// Self-contained button that brings the ActionButton effects (ripple,
+// shine sweep, lift/scale) to the modal's cancel/confirm pair.
+// variant: 'ghost' (Cancel) | 'primary' (Confirm)
 function EffectButton({ children, onClick, full = false, variant = 'primary', className = '', ...props }) {
   const [ripples, setRipples] = useState([]);
 
@@ -33,6 +34,8 @@ function EffectButton({ children, onClick, full = false, variant = 'primary', cl
     'transition-all duration-300 ease-out will-change-transform ' +
     'hover:-translate-y-1 hover:scale-[1.02] active:scale-[0.96] active:duration-75';
 
+  // Spawn a ripple centered on the click point, auto-remove it after
+  // its animation, then forward the event to the caller's handler.
   const handleClick = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const size = Math.max(rect.width, rect.height) * 2;
@@ -47,7 +50,7 @@ function EffectButton({ children, onClick, full = false, variant = 'primary', cl
     if (onClick) onClick(e);
   };
 
-  /* Shine sweep — primary වලට white sweep, ghost වලට green-tinted sweep */
+  // Shine sweep color: white for primary, green-tinted for ghost
   const sweepCls =
     variant === 'primary'
       ? 'bg-gradient-to-r from-transparent via-white/25 to-transparent'
@@ -59,7 +62,7 @@ function EffectButton({ children, onClick, full = false, variant = 'primary', cl
       className={`${base} ${variants[variant]} ${full ? 'flex-1' : ''} ${className}`}
       {...props}
     >
-      {/* ✨ Shine sweep */}
+      {/* Shine sweep layer */}
       {variant !== 'ghost' ? (
         <span className="absolute inset-0 pointer-events-none">
           <span
@@ -74,7 +77,7 @@ function EffectButton({ children, onClick, full = false, variant = 'primary', cl
         </span>
       )}
 
-      {/* 💧 Ripples */}
+      {/* Ripples */}
       {ripples.map((r) => (
         <span
           key={r.id}
@@ -94,7 +97,7 @@ const ImageAdjustModal = ({ open, imageSrc, onConfirm, onClose }) => {
   const dragging = useRef(false);
   const startPos = useRef({ x: 0, y: 0 });
 
-  // Modal open unama reset wenawa
+  // Reset position and zoom each time the modal opens
   useEffect(() => {
     if (open) {
       setOffset({ x: 0, y: 0 });
@@ -104,7 +107,10 @@ const ImageAdjustModal = ({ open, imageSrc, onConfirm, onClose }) => {
 
   if (!open || !imageSrc) return null;
 
-  // 🖱️ Drag logic
+  // ===== DRAG LOGIC =====
+  // Mouse-based repositioning inside the preview frame. The offset is
+  // tracked between mousedown/up so the image follows the cursor live;
+  // modal-level mouseup/mouseleave ends the drag even outside the frame.
   const handleMouseDown = (e) => {
     e.preventDefault();
     dragging.current = true;
@@ -143,7 +149,8 @@ const ImageAdjustModal = ({ open, imageSrc, onConfirm, onClose }) => {
           Drag the image to reposition and use the slider to zoom.
         </p>
 
-        {/* Preview Frame — circular crop window */}
+        {/* ===== PREVIEW FRAME ===== */}
+        {/* Circular crop window the user drags the image within */}
         <div
           className="relative w-[200px] h-[200px] mx-auto rounded-full overflow-hidden border-4 border-[#43B062] shadow-[0_0_25px_rgba(67,176,98,0.4)] cursor-move select-none"
           onMouseDown={handleMouseDown}
@@ -179,7 +186,7 @@ const ImageAdjustModal = ({ open, imageSrc, onConfirm, onClose }) => {
           />
         </div>
 
-        {/* Actions — ✅ ActionButton effects: ripple + shine sweep + lift/scale + glow */}
+        {/* ===== ACTIONS ===== */}
         <div className="flex gap-3 mt-8">
           <EffectButton
             variant="ghost"

@@ -6,7 +6,7 @@ import { FiMail, FiArrowRight, FiRefreshCw } from 'react-icons/fi';
 import api from '../services/api';
 
 /* =====================================================================
-   LOCAL ACTION BUTTON (Login.jsx eken same — ripple + shimmer effect)
+   LOCAL ACTION BUTTON (shared with Login.jsx — ripple + shimmer effect)
    ===================================================================== */
 function ActionButton({ children, onClick, type = 'button', disabled = false, full = false, className = '', ...props }) {
   const [ripples, setRipples] = useState([]);
@@ -22,6 +22,8 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
     'disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 ' +
     'disabled:hover:scale-100 disabled:bg-[#2a2a2a] disabled:text-gray-500 disabled:shadow-none';
 
+  /* Click feedback: a ripple is sized to cover the host button, anchored
+     at the click point, and removed once its animation finishes. */
   const handleClick = (e) => {
     if (disabled) return;
     const rect = e.currentTarget.getBoundingClientRect();
@@ -54,16 +56,23 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
   );
 }
 
+/* =====================================================================
+   FORGOT PASSWORD — TWO-STEP PASSWORD RESET ENTRY
+   Step 1 posts the user's email to trigger an OTP email; Step 2 verifies
+   the 6-digit code. On success the API returns a short-lived resetToken
+   which is forwarded (with the email) to /reset-password via router
+   state, where the actual password change happens.
+   ===================================================================== */
 const ForgotPassword = () => {
   const navigate = useNavigate();
-  const toast = useToast(); // 🆕 Glass toast (Login page eka wage)
+  const toast = useToast();
 
   const [step, setStep] = useState(1); // 1 = Email, 2 = OTP
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  /* ── STEP 1: Send Reset Code ── */
+  // ===== STEP 1: SEND RESET CODE =====
   const handleSendOtp = async (e) => {
     e.preventDefault();
     if (!email) {
@@ -86,7 +95,9 @@ const ForgotPassword = () => {
     }
   };
 
-  /* ── STEP 2: Verify OTP ── */
+  // ===== STEP 2: VERIFY OTP =====
+  /* Exchanges the OTP for a reset token, then passes it through router
+     state so the Reset Password page can authenticate the change. */
   const handleVerifyOtp = async (e) => {
     e.preventDefault();
     setIsLoading(true);
@@ -106,6 +117,7 @@ const ForgotPassword = () => {
     }
   };
 
+  /* Keeps the field numeric and capped at 6 digits regardless of input. */
   const handleOtpChange = (e) => {
     setOtp(e.target.value.replace(/\D/g, '').slice(0, 6));
   };
@@ -113,7 +125,7 @@ const ForgotPassword = () => {
   return (
     <div className="h-screen w-full bg-[#0f0f0f] flex overflow-hidden font-sans">
 
-      {/* Left Side - Same Premium Image as Login Page */}
+      {/* ===== LEFT SIDE — HERO IMAGE (matches Login page) ===== */}
       <div className="hidden lg:flex lg:w-1/2 relative bg-black overflow-hidden">
         <img
           src="https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?q=80&w=2070&auto=format&fit=crop"
@@ -133,9 +145,10 @@ const ForgotPassword = () => {
         </div>
       </div>
 
-      {/* Right Side - Form Container */}
+      {/* ===== RIGHT SIDE — FORM CONTAINER ===== */}
       <div className="w-full lg:w-1/2 h-full relative flex flex-col items-center">
 
+        {/* ===== HEADER — BRAND + STEP INDICATOR ===== */}
         <div className="w-full max-w-md flex flex-col items-center pt-12 pb-4 z-20 bg-[#0f0f0f]">
 
           {/* Brand (same as Login) */}
@@ -147,7 +160,8 @@ const ForgotPassword = () => {
             </div>
           </div>
 
-          {/* Step Indicator (1 → 2) */}
+          {/* Two-step progress indicator; the first dot shows a checkmark
+              once the email step has been completed. */}
           <div className="flex items-center justify-center gap-3 mb-6">
             <div className="w-9 h-9 rounded-full bg-[#43B062] text-black flex items-center justify-center text-sm font-bold shadow-[0_0_12px_rgba(67,176,98,0.4)]">
               {step >= 2 ? '✓' : '1'}
@@ -170,10 +184,11 @@ const ForgotPassword = () => {
           </div>
         </div>
 
+        {/* ===== SCROLLABLE FORM AREA ===== */}
         <div className="w-full max-w-md px-6 overflow-y-auto custom-scrollbar flex-grow flex flex-col justify-center">
           <div className="pb-10">
 
-            {/* ── STEP 1: Email ── */}
+            {/* ===== STEP 1: EMAIL ===== */}
             {step === 1 && (
               <form onSubmit={handleSendOtp} className="space-y-5">
                 <div>
@@ -203,7 +218,7 @@ const ForgotPassword = () => {
               </form>
             )}
 
-            {/* ── STEP 2: OTP ── */}
+            {/* ===== STEP 2: OTP ===== */}
             {step === 2 && (
               <form onSubmit={handleVerifyOtp} className="space-y-5">
                 <div>
@@ -231,6 +246,8 @@ const ForgotPassword = () => {
                   {!isLoading && <FiArrowRight className="group-hover/btn:translate-x-1 transition-transform" />}
                 </ActionButton>
 
+                {/* Resend reuses the Step 1 handler since the email is
+                    already known at this point. */}
                 <button
                   type="button"
                   onClick={handleSendOtp}
@@ -243,7 +260,7 @@ const ForgotPassword = () => {
               </form>
             )}
 
-            {/* Back to login */}
+            {/* ===== BACK TO LOGIN ===== */}
             <p className="text-center text-gray-400 text-sm mt-8">
               Remembered it?{' '}
               <Link to="/login" className="text-[#43B062] hover:underline font-medium">

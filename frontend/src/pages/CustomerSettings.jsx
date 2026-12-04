@@ -10,7 +10,10 @@ import {
 } from '../services/notificationService';
 
 /* =====================================================================
-   LOCAL ACTION BUTTON (NeonButton replacement — self-contained)
+   ACTION BUTTON — self-contained neon button with ripple feedback
+   Replaces the shared NeonButton component so this page has no
+   cross-file dependencies. Clicking spawns a ripple from the cursor
+   position; hover triggers a diagonal shine sweep.
    ===================================================================== */
 function ActionButton({ children, onClick, type = 'button', disabled = false, full = false, className = '', ...props }) {
   const [ripples, setRipples] = useState([]);
@@ -42,11 +45,10 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
 
   return (
     <button type={type} disabled={disabled} onClick={handleClick} className={`${base} ${full ? 'w-full' : ''} ${className}`} {...props}>
-      {/* Hover shine sweep */}
+      {/* Diagonal shine sweep on hover */}
       <span className="absolute inset-0 pointer-events-none">
         <span className="absolute top-0 left-0 h-full w-1/2 -translate-x-[150%] bg-gradient-to-r from-transparent via-white/25 to-transparent skew-x-[-20deg] transition-transform duration-700 ease-out group-hover/btn:translate-x-[350%]"></span>
       </span>
-      {/* Click ripples */}
       {ripples.map((r) => (
         <span
           key={r.id}
@@ -59,7 +61,11 @@ function ActionButton({ children, onClick, type = 'button', disabled = false, fu
   );
 }
 
-/* ---------- Reusable Password Input with Eye Toggle ---------- */
+// ===== PASSWORD INPUT WITH VISIBILITY TOGGLE =====
+
+/* Masked input paired with an eye toggle. The toggle uses tabIndex=-1
+   so keyboard users tab straight from one password field to the next
+   instead of landing on the eye button. */
 const PasswordInput = ({ value, onChange, placeholder, autoComplete }) => {
   const [show, setShow] = useState(false);
 
@@ -84,14 +90,19 @@ const PasswordInput = ({ value, onChange, placeholder, autoComplete }) => {
                    hover:text-[#43B062] transition-all duration-200 cursor-pointer
                    bg-transparent border-none p-1 flex items-center justify-center"
       >
-        {/* ✅ FIXED: FiEye & FiEyeOff were missing from imports (page crash) */}
+        {/* NOTE: FiEye & FiEyeOff must stay imported — removing them
+            previously crashed the page at render time. */}
         {show ? <FiEyeOff size={16} /> : <FiEye size={16} />}
       </button>
     </div>
   );
 };
 
-/* ---------- Notification Toggle (backend-persisted, optimistic UI) ---------- */
+// ===== NOTIFICATION TOGGLE =====
+
+/* Single preference row with an iOS-style switch. Reading from
+   savedState keeps the UI stable across re-renders while a save is
+   in flight; the parent owns all state updates. */
 const NotificationToggle = ({ item, savedState, onChange, saving }) => {
   const enabled = savedState[item.key] ?? item.default;
 
@@ -124,19 +135,30 @@ const NotificationToggle = ({ item, savedState, onChange, saving }) => {
 };
 
 /* =====================================================================
-   CUSTOMER SETTINGS PAGE
+   CUSTOMER SETTINGS PAGE (Customer Portal — Account Settings)
+   Two sections:
+   1. Security        — change account password (client-side validation
+                        then PUT /api/users/password).
+   2. Notifications   — email alert preference, loaded from and saved
+                        to the backend instead of localStorage.
    ===================================================================== */
 function CustomerSettings() {
   const [passwords, setPasswords] = useState({ current: '', newPassword: '', confirm: '' });
   const [loading, setLoading] = useState(false);
   const { showToast } = useContext(ToastContext);
 
-  // ✅ CHANGED: localStorage wenuwata backend (DB) eken load/save karanawa
+  /* Preference state lives in the backend (DB), not localStorage, so
+     settings follow the account across devices. */
   const [prefs, setPrefs] = useState({ emailAlerts: true });
   const [prefsLoading, setPrefsLoading] = useState(true);
   const [prefsSaving, setPrefsSaving] = useState(false);
 
-  // ---------- Load saved prefs from Backend on mount ----------
+  // ===== LOAD SAVED PREFERENCES ON MOUNT =====
+
+  /* Fetches stored preferences once. A failed GET (endpoint missing,
+     network error) is non-fatal: the page keeps the default value
+     instead of crashing. isMounted guards state updates against
+     unmount races during the async load. */
   useEffect(() => {
     let isMounted = true;
 
@@ -147,8 +169,7 @@ function CustomerSettings() {
           setPrefs({ emailAlerts: res.data.emailAlerts });
         }
       } catch (err) {
-        // GET endpoint ekak nathnam / network fail — silent fallback
-        // (default true eken inna, page crash wenne na)
+        // Silent fallback — the toggle stays on its default value.
         console.warn(
           'Prefs load failed:',
           err.response?.data?.message || err.message
@@ -164,17 +185,22 @@ function CustomerSettings() {
     };
   }, []);
 
-  // ---------- Toggle change → save to Backend (optimistic update + rollback) ----------
+  // ===== TOGGLE CHANGE → PERSIST TO BACKEND =====
+
+  /* Optimistic update flow:
+     1. Snapshot previous prefs for rollback.
+     2. Flip the switch instantly (no waiting on the network).
+     3. PUT the new value and re-sync with the server's response.
+     4. On failure, restore the snapshot and surface the error. */
   const handlePrefChange = async (key, value) => {
-    const prev = prefs; // rollback karanna palaweni state eka save karanawa
-    setPrefs({ ...prefs, [key]: value }); // 1. UI eka instantly update
+    const prev = prefs;
+    setPrefs({ ...prefs, [key]: value });
     setPrefsSaving(true);
 
     try {
-      // 2. Backend ekata save karanawa (PUT /api/users/notification-prefs)
       const res = await updateNotificationPrefs(value);
 
-      // 3. Backend eken awwa actual value eken sync karanawa
+      // Prefer the server's persisted value over the optimistic one
       if (res.data?.emailAlerts !== undefined) {
         setPrefs({ [key]: res.data.emailAlerts });
       } else {
@@ -187,7 +213,7 @@ function CustomerSettings() {
         `Email alerts ${value ? 'enabled' : 'disabled'}.`
       );
     } catch (err) {
-      // 4. Fail unoth UI eka aayeth palaweni state ekata rollback karanawa
+      // Roll back UI to the state before the failed toggle
       setPrefs(prev);
       showToast(
         'error',
@@ -199,7 +225,11 @@ function CustomerSettings() {
     }
   };
 
-  // ---------- Reveal Animations (IntersectionObserver) ----------
+  // ===== SCROLL REVEAL ANIMATIONS =====
+
+  /* Adds the reveal animation as sections scroll into view. Falls back
+     to showing everything immediately when IntersectionObserver is
+     unavailable (older browsers). */
   useEffect(() => {
     const elements = document.querySelectorAll('.reveal');
 
@@ -221,7 +251,11 @@ function CustomerSettings() {
     return () => observer.disconnect();
   }, []);
 
-  // ---------- Password Change ----------
+  // ===== PASSWORD CHANGE =====
+
+  /* Validates everything client-side first (required fields, match,
+     length, and "must differ from current") to avoid unnecessary
+     round-trips, then PUTs to /api/users/password. */
   const handlePasswordChange = async (e) => {
     e.preventDefault();
 
@@ -248,7 +282,7 @@ function CustomerSettings() {
 
     setLoading(true);
     try {
-      // ✅ Uses the shared `api` instance (baseURL + Bearer token interceptor)
+      // Uses the shared `api` instance (baseURL + Bearer token interceptor)
       await updateNotificationPrefs; // (placeholder — real call below)
       const { default: api } = await import('../services/notificationService');
       await api.put('/users/password', {
@@ -268,6 +302,10 @@ function CustomerSettings() {
     }
   };
 
+  // ===== NOTIFICATION OPTIONS CONFIG =====
+
+  /* items drive the toggle list; defaults apply when the backend has
+     no stored value for the key. */
   const notificationItems = [
     { key: 'emailAlerts', label: 'Email Alerts', desc: 'Booking approvals & contract updates via email', default: true },
   ];
@@ -278,7 +316,7 @@ function CustomerSettings() {
 
       <div className="pt-32 pb-24 w-full px-6 sm:px-10 lg:px-16 xl:px-20 flex-grow">
 
-        {/* ---------- Header ---------- */}
+        {/* ===== PAGE HEADER ===== */}
         <div className="mb-12 reveal">
           <div className="flex items-center gap-4 mb-4">
             <div className="h-[1px] w-8 bg-gray-600"></div>
@@ -300,7 +338,7 @@ function CustomerSettings() {
           </p>
         </div>
 
-        {/* ---------- Section 1: Security ---------- */}
+        {/* ===== SECTION 1: SECURITY (PASSWORD CHANGE) ===== */}
         <div className="bg-[#131313] border border-[#2a2a2a] rounded-2xl p-6 md:p-8 mb-6 reveal delay-100">
           <div className="flex items-center gap-4 mb-6">
             <div className="w-11 h-11 rounded-lg bg-[#43B062]/10 border border-[#43B062]/20
@@ -350,7 +388,7 @@ function CustomerSettings() {
           </form>
         </div>
 
-        {/* ---------- Section 2: Notifications ---------- */}
+        {/* ===== SECTION 2: NOTIFICATIONS ===== */}
         <div className="bg-[#131313] border border-[#2a2a2a] rounded-2xl p-6 md:p-8 reveal delay-200">
           <div className="flex items-center gap-4 mb-6">
             <div className="w-11 h-11 rounded-lg bg-[#43B062]/10 border border-[#43B062]/20
@@ -382,7 +420,7 @@ function CustomerSettings() {
 
       </div>
 
-      {/* ✅ FIXED: Loader mounts ONLY while loading (conditional render — no open prop dependency) */}
+      {/* Loader mounts only while a password update is in flight */}
       {loading && <Loader size="md" text="Updating your password..." />}
 
       <Footer />

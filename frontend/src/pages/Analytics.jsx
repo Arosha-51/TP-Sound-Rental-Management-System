@@ -9,14 +9,14 @@ import {
   FiMusic, FiBarChart2, FiRefreshCw,
   FiAlertTriangle
 } from 'react-icons/fi';
-// ✅ DEFAULT import — CheckIn.jsx වගේම
+// Default export — same pattern as CheckIn.jsx
 import ToastContext from '../context/ToastContext';
 
 const BASE_URL = 'http://localhost:5000/api';
 
-/* =====================================================================
-   AUTH HEADER HELPER — JWT protect කරපු routes වලට Bearer token යවනවා
-   ===================================================================== */
+// ===== AUTH HEADER HELPER =====
+// Builds a Bearer token header for JWT-protected admin routes. Accepts any
+// known token key so the call works across login flows.
 const getAuthHeaders = () => {
   const token =
     localStorage.getItem('token') ||
@@ -25,13 +25,11 @@ const getAuthHeaders = () => {
   return token ? { Authorization: `Bearer ${token}` } : {};
 };
 
-/* =====================================================================
-   LOCAL KEYFRAMES — Analytics page theme
-   ✅ SCROLL-SWING RULES (Check-In page එකේම rules):
-   1. Charts/Lists ඇතුළේ continuous animations නෑ.
-   2. Card hover = border/shadow only (transform නෑ).
-   3. Animations HEADER + CARDS entrance + EMPTY states වලට විතරයි.
-   ===================================================================== */
+// ===== LOCAL KEYFRAMES =====
+// Analytics page theme. Follows the scroll rules used on the Check-In page:
+// 1. No continuous animations inside charts or lists.
+// 2. Card hover changes border/shadow only (no transforms).
+// 3. Animations are limited to the header, card entrances, and empty states.
 function AnalyticsStyles() {
   return (
     <style>{`
@@ -59,22 +57,20 @@ function AnalyticsStyles() {
       @keyframes anBarGrow {
         from { width: 0 !important; }
       }
-      /* ⭐ NEW: Icon spin keyframes */
+      /* Icon spin keyframes */
       @keyframes anIconSpinOnce {
         from { transform: rotate(0deg); }
         to { transform: rotate(360deg); }
       }
-      /* ✅ SCROLL RULE: bars වලට one-shot grow animation විතරයි */
+      /* Scroll rule: bars get a one-shot grow animation only */
       .an-bar-fill {
         animation: anBarGrow 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
       }
 
-      /* =================================================================
-         ⭐ BUTTON ICON SPIN RULES
-         - Click කරාම  → one-shot 360° spin (an-btn-content.spinning)
-         - Loading දී  → continuous spin (an-btn-content.spin-loop)
-         - svg වලට inline-block ඕන (transform වැඩ කරන්න)
-         ================================================================= */
+      /* ===== BUTTON ICON SPIN RULES =====
+         Click triggers a one-shot 360° spin (.spinning);
+         external loading keeps it spinning continuously (.spin-loop).
+         SVGs need inline-block so transforms apply. */
       .an-btn-content svg {
         display: inline-block;
       }
@@ -88,9 +84,9 @@ function AnalyticsStyles() {
   );
 }
 
-/* =====================================================================
-   ⭐ UNIFIED RIPPLE HOOK — Check-In එකේම logic එක
-   ===================================================================== */
+// ===== UNIFIED RIPPLE HOOK =====
+// Same ripple logic as the Check-In page: spawns an expanding circle at the
+// click coordinates and cleans it up after playback.
 function useRipple() {
   const [ripples, setRipples] = useState([]);
 
@@ -124,17 +120,13 @@ function useRipple() {
   return { addRipple, rippleLayer };
 }
 
-/* =====================================================================
-   ⭐ UNIFIED ACTION BUTTON — Check-In එකේ තියෙනමුත් එකම system එක
-   Animations: ripple click + shine sweep + active scale press
-               + focus ring + ⭐ ICON CLICK SPIN + spinner state
-   variants: primary (neon) | ghost (dark) | danger (red)
-   sizes: sm | md | lg | xl
-
-   ⭐ NEW PROPS:
-   - iconSpinOnLoad: true දීලා external loading state (continuous spin)
-   - Click කරන හැම වෙලාවකම ඇතුළේ තියෙන icons one-shot spin වෙනවා
-   ===================================================================== */
+// ===== UNIFIED ACTION BUTTON =====
+// Shared with the Check-In page. Combines ripple click, shine sweep, active
+// press scale, focus ring, icon click spin, and optional spinner state.
+// variants: primary (neon) | ghost (dark) | danger (red)
+// sizes: sm | md | lg | xl
+// iconSpinOnLoad: keeps the icon spinning continuously while external
+// loading is in progress; every click restarts a one-shot spin.
 function ActionButton({
   children, onClick, type = 'button', disabled = false,
   variant = 'primary', size = 'md', fullWidth = false,
@@ -143,8 +135,8 @@ function ActionButton({
 }) {
   const { addRipple, rippleLayer } = useRipple();
 
-  // ⭐ Click spin state — හැම click එකකම counter එක වැඩි වෙලා
-  //    key එක change වෙන නිසා span එක remount වෙලා animation එක restart වෙනවා
+  // Counter bumped on every click; changing the key remounts the content
+  // wrapper so the spin animation restarts each time.
   const [spinCount, setSpinCount] = useState(0);
 
   const variants = {
@@ -177,12 +169,12 @@ function ActionButton({
   const handleClick = (e) => {
     if (disabled) return;
     addRipple(e);
-    // ⭐ Click කරාම icon එක spin වෙන්න counter එක increment කරනවා
+    // Bump the counter so the icon spins on each click.
     setSpinCount((c) => c + 1);
     if (onClick) onClick(e);
   };
 
-  // Content wrapper class — spin-loop (external loading) priority එක වැඩියි
+  // Content wrapper: external loading state takes priority over click spin.
   const contentClass =
     'an-btn-content relative z-10 inline-flex items-center gap-1.5 ' +
     (iconSpinOnLoad ? 'spin-loop' : spinCount > 0 ? 'spinning' : '');
@@ -201,7 +193,7 @@ function ActionButton({
       </span>
       {/* Ripple circles */}
       {rippleLayer}
-      {/* ⭐ key={spinCount} → හැම click එකකදීම remount වෙලා spin animation restart වෙනවා */}
+      {/* key={spinCount} remounts the wrapper so the spin animation restarts */}
       <span key={spinCount} className={contentClass}>
         {children}
       </span>
@@ -209,10 +201,8 @@ function ActionButton({
   );
 }
 
-/* =====================================================================
-   ⭐ SPINNER — full-page loading state වලට විතරක්
-   (Buttons ඇතුළේ දැන් icon spin එකම පාවිච්චි වෙනවා)
-   ===================================================================== */
+// ===== BUTTON SPINNER =====
+// Used for full-page loading states only; buttons now use the icon spin.
 function ButtonSpinner({ dark = true, size = 'w-3.5 h-3.5' }) {
   return (
     <span
@@ -223,9 +213,8 @@ function ButtonSpinner({ dark = true, size = 'w-3.5 h-3.5' }) {
   );
 }
 
-/* =====================================================================
-   STAT CARD — premium entrance + icon badge
-   ===================================================================== */
+// ===== STAT CARD =====
+// Stat container with staggered entrance animation and an icon badge.
 function StatCard({ children, icon, iconColor, delay = 0 }) {
   return (
     <div
@@ -244,9 +233,8 @@ function StatCard({ children, icon, iconColor, delay = 0 }) {
   );
 }
 
-/* =====================================================================
-   CHART EMPTY STATE
-   ===================================================================== */
+// ===== CHART EMPTY STATE =====
+// Rendered inside a chart panel when there is no data to plot yet.
 function ChartEmpty({ icon, message, sub }) {
   return (
     <div className="flex flex-col items-center justify-center h-full text-gray-600">
@@ -262,16 +250,16 @@ function ChartEmpty({ icon, message, sub }) {
   );
 }
 
-/* =====================================================================
-   MAIN ANALYTICS COMPONENT (Screen #17 — Analytics & Reports)
-   ===================================================================== */
+// ===== MAIN ANALYTICS COMPONENT =====
+// Screen #17 — Analytics & Reports. Pulls aggregated booking stats from the
+// backend and renders KPI cards, revenue trends, status donut, and top gear.
 const Analytics = () => {
   const [chartData, setChartData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [fetchError, setFetchError] = useState('');
 
-  // ✅ DEFAULT import + safe guard — context නැතුව crash නෑ
+  // Default-imported context with a safe guard so a missing provider never crashes
   const toastCtx = useContext(ToastContext);
   const showToast = (type, title, message) => {
     if (toastCtx && typeof toastCtx.showToast === 'function') {
@@ -279,7 +267,11 @@ const Analytics = () => {
     }
   };
 
-  /* ---------- Fetch real chart data (✅ AUTH TOKEN එක්ක) ---------- */
+  // ===== FETCH CHART DATA =====
+  // Calls the stats endpoint with the auth header and normalizes the payload
+  // into a stable shape (arrays coerced, defaults filled in). Empty data
+  // clears any error; 401 and network failures set distinct messages, and
+  // user-triggered refreshes show toast feedback.
   const fetchChartData = async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
     try {
@@ -332,7 +324,8 @@ const Analytics = () => {
     monthName: monthNames[(item.month || 1) - 1],
   }));
 
-  /* ---------- 100% Real Calculations (hardcoded නෑ) ---------- */
+  // ===== DERIVED METRICS =====
+  // All headline numbers are computed from the real API response.
   const monthlyRevenue = chartData?.monthlyRevenue || [];
   const statusCounts = chartData?.statusCounts || { Active: 0, Completed: 0, Pending: 0 };
 
@@ -345,12 +338,13 @@ const Analytics = () => {
   const growth = chartData?.growth;
   const topRented = chartData?.topRented || [];
 
+  // Donut only renders segments with a non-zero count.
   const donutData = [
     { name: 'Active', value: activeCount },
     { name: 'Completed', value: completedCount },
   ].filter((d) => d.value > 0);
 
-  /* ---------- Premium Loading Screen ---------- */
+  /* ===== LOADING SCREEN ===== */
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] text-gray-500">
@@ -364,7 +358,7 @@ const Analytics = () => {
     <div className="text-white max-w-6xl mx-auto" style={{ animation: 'anFadeIn 0.4s ease-out' }}>
       <AnalyticsStyles />
 
-      {/* ============ Cursive Welcome Header (Check-In pattern) ============ */}
+      {/* ===== HEADER ===== */}
       <div className="mb-10" style={{ animation: 'anSlideUp 0.5s ease-out' }}>
         <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
           <div>
@@ -386,9 +380,7 @@ const Analytics = () => {
             <p className="text-gray-400 text-sm mt-2">Overview of business performance and rental metrics.</p>
           </div>
 
-          {/* ⭐ UNIFIED BUTTON: ghost variant + lg size
-              iconSpinOnLoad → refreshing වෙද්දී icon එක continuous spin වෙනවා
-              Click කරාමත් icon එක one-shot spin වෙනවා */}
+          {/* Refresh button: icon spins continuously while refreshing, plus a one-shot spin on click */}
           <ActionButton
             variant="ghost"
             size="lg"
@@ -401,7 +393,7 @@ const Analytics = () => {
         </div>
       </div>
 
-      {/* ============ Fetch Error Banner (401 / Network) ============ */}
+      {/* ===== FETCH ERROR BANNER (401 / NETWORK) ===== */}
       {fetchError && (
         <div
           className="bg-[#131313] border border-[#E5604C]/40 text-[#E5604C] text-xs px-4 py-3 rounded-lg mb-6
@@ -410,7 +402,7 @@ const Analytics = () => {
         >
           <FiAlertTriangle size={14} className="mt-0.5 shrink-0" />
           <span>{fetchError}</span>
-          {/* ⭐ Retry button — click කරාම icon spin + retry වෙද්දී continuous spin */}
+          {/* Retry button: icon spins on click and loops while retrying */}
           <span className="ml-auto shrink-0">
             <ActionButton
               variant="danger"
@@ -425,7 +417,7 @@ const Analytics = () => {
         </div>
       )}
 
-      {/* ============ Top Stat Cards — Real Data Only ============ */}
+      {/* ===== TOP STAT CARDS (REAL DATA ONLY) ===== */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
         <StatCard
           delay={0.1}
@@ -493,9 +485,9 @@ const Analytics = () => {
         </StatCard>
       </div>
 
-      {/* ============ Main Charts Area ============ */}
+      {/* ===== MAIN CHARTS AREA ===== */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
-        {/* ---- Revenue Trends (Area Chart) ---- */}
+        {/* Revenue Trends (Area Chart) */}
         <div
           className="bg-[#131313] border border-[#2a2a2a] p-6 rounded-xl lg:col-span-2
                      transition-[border-color] duration-300 hover:border-[#43B062]/20"
@@ -552,7 +544,7 @@ const Analytics = () => {
           </div>
         </div>
 
-        {/* ---- Rental Status (Donut) — Real Active/Completed counts ---- */}
+        {/* Rental Status (Donut) — real Active/Completed counts */}
         <div
           className="bg-[#131313] border border-[#2a2a2a] p-6 rounded-xl
                      transition-[border-color] duration-300 hover:border-[#43B062]/20"
@@ -594,6 +586,7 @@ const Analytics = () => {
                 message="No bookings yet"
               />
             )}
+            {/* Total centered inside the donut hole */}
             {donutData.length > 0 && (
               <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none mt-[-20px]">
                 <span className="text-2xl font-bold text-white">{totalRentals}</span>
@@ -616,7 +609,7 @@ const Analytics = () => {
         </div>
       </div>
 
-      {/* ============ Top Rented Equipment — Real Data Bars ============ */}
+      {/* ===== TOP RENTED EQUIPMENT (REAL DATA BARS) ===== */}
       <div
         className="bg-[#131313] border border-[#2a2a2a] p-6 rounded-xl mb-8
                    transition-[border-color] duration-300 hover:border-[#43B062]/20"
@@ -636,6 +629,7 @@ const Analytics = () => {
         {topRented.length > 0 ? (
           <div className="space-y-5">
             {topRented.map((item, index) => {
+              // Bar lengths are relative to the highest rental count.
               const maxRentals = topRented[0].rentals || 1;
               return (
                 <div key={index} className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6">

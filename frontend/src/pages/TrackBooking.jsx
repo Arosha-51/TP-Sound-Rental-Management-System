@@ -14,18 +14,16 @@ import {
   FiAlertTriangle, // Cancel confirmation dialog icon
   FiTrash2,       // Cancel button icon
 } from 'react-icons/fi';
-// NOTE: react-hot-toast not used directly — Premium Glass toasts via useToast()
+// Note: react-hot-toast is not used directly — Glass toasts come via useToast()
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import Loader from '../components/Loader';
 
-/* =====================================================================
-   LOCAL ACTION BUTTON (same as Profile.jsx — copy-pasted)
-   variants: 'primary' (green) | 'ghost' (neutral dark) |
-             'danger' (red outline) | 'danger-solid' (solid red)
-   ===================================================================== */
+// ===== LOCAL ACTION BUTTON =====
+// Same button as Profile.jsx with variants: 'primary' (green),
+// 'ghost' (neutral dark), 'danger' (red outline), 'danger-solid' (solid red).
 function ActionButton({
   children,
   onClick,
@@ -106,7 +104,8 @@ function ActionButton({
   );
 }
 
-// Image fallbacks
+// ===== EQUIPMENT IMAGE FALLBACKS =====
+// Local images mapped by equipment name; used when the item has no imageUrl.
 import maxtoneDrumKit from '../assets/Gear_Maxtone_Drum_Kit.jpg';
 import blackLesPaul from '../assets/Gear_Black_LesPaul_Guitar.jpg';
 import korgMixer from '../assets/Gear_KORG_KMX8_Mixer.jpg';
@@ -132,16 +131,14 @@ const DEFAULT_IMAGE =
 
 const API_URL = 'http://localhost:5000/api';
 
-/* =====================================================================
-   Static delay classes — Tailwind JIT purges dynamic class names,
-   so we keep them as literal strings and safely rotate by index % 4.
-   ===================================================================== */
+// ===== STATIC REVEAL DELAY CLASSES =====
+// Tailwind JIT purges dynamically built class names, so these stay as
+// literal strings and get cycled with index % 4.
 const REVEAL_DELAY_CLASSES = ['delay-100', 'delay-200', 'delay-300', 'delay-400'];
 
-/* =====================================================================
-   Token helper — reads 'token' key first, falls back to the 'userInfo'
-   object (older sessions may store the token inside it).
-   ===================================================================== */
+// ===== TOKEN HELPER =====
+// Reads the 'token' key first, then falls back to the 'userInfo' object —
+// older sessions may still store the token inside it.
 const getStoredToken = () => {
   const direct = localStorage.getItem('token');
   if (direct) return direct;
@@ -166,11 +163,13 @@ const TrackBooking = () => {
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [downloadingId, setDownloadingId] = useState(null);
 
-  // Cancel booking state (FR-06) + busy flag
+  // Cancel booking state (FR-06) plus a busy flag for the confirm dialog
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelling, setCancelling] = useState(false);
 
-  // Fetch logged-in customer's bookings only (JWT protected route)
+  // ===== FETCH BOOKINGS =====
+  // Loads the logged-in customer's bookings from the JWT-protected
+  // /bookings/my endpoint once on mount.
   useEffect(() => {
     const fetchBookings = async () => {
       try {
@@ -192,7 +191,9 @@ const TrackBooking = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Reveal animations for dynamically rendered content
+  // ===== SCROLL REVEAL ANIMATIONS =====
+  // Marks elements as visible when they enter the viewport. Runs again
+  // whenever the rendered list changes (loading, filter, or search).
   useEffect(() => {
     const elements = document.querySelectorAll('.reveal');
 
@@ -217,9 +218,10 @@ const TrackBooking = () => {
     return () => observer.disconnect();
   }, [loading, filter, searchTerm]);
 
-  // ✅ FIX: Escape key — close only the TOPMOST dialog.
-  // (Previously, closing the cancel modal via Escape also closed the
-  //  details modal behind it. Now they behave like proper layers.)
+  // ===== ESCAPE KEY LAYERING =====
+  // Closes only the topmost dialog. Previously, Escape on the cancel
+  // modal also closed the details modal behind it; now they behave
+  // like proper stacked layers.
   useEffect(() => {
     const handleKeyDown = (event) => {
       if (event.key !== 'Escape') return;
@@ -236,7 +238,7 @@ const TrackBooking = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [selectedBooking, cancelTarget, cancelling]);
 
-  // ✅ NEW: lock body scroll while any modal dialog is open
+  // Locks body scroll while any modal dialog is open
   useEffect(() => {
     const isModalOpen = Boolean(selectedBooking || cancelTarget);
     document.body.style.overflow = isModalOpen ? 'hidden' : '';
@@ -245,6 +247,9 @@ const TrackBooking = () => {
     };
   }, [selectedBooking, cancelTarget]);
 
+  // ===== DOWNLOAD CONTRACT PDF =====
+  // Fetches the protected contract endpoint as a blob and triggers a
+  // browser download named after the booking ID.
   const handleDownloadPDF = async (id, bookingId) => {
     try {
       setDownloadingId(id);
@@ -277,14 +282,10 @@ const TrackBooking = () => {
     }
   };
 
-  /* ==================================================================
-     CANCEL BOOKING (FR-06 / UC-13)
-     Backend: PUT /api/bookings/:id/cancel (own JWT)
-     Rules:
-       - Pending bookings only
-       - Ownership enforced server-side (JWT)
-       - Cancelled booking frees its date range for new bookings
-     ================================================================== */
+  // ===== CANCEL BOOKING (FR-06 / UC-13) =====
+  // Backend: PUT /api/bookings/:id/cancel (own JWT).
+  // Rules: Pending bookings only; ownership enforced server-side;
+  // cancelling frees the booking's date range for new reservations.
   const handleCancelBooking = async () => {
     if (!cancelTarget) return;
 
@@ -299,7 +300,7 @@ const TrackBooking = () => {
         { headers: token ? { Authorization: `Bearer ${token}` } : {} }
       );
 
-      // Update list without a page reload
+      // Update the list without a page reload
       setBookings((prev) =>
         prev.map((booking) =>
           booking._id === cancelTarget._id
@@ -308,8 +309,8 @@ const TrackBooking = () => {
         )
       );
 
-      // ✅ FIX: if the details modal is showing this same booking,
-      // update its status live too (instead of the old dead no-op code).
+      // If the details modal is showing this same booking,
+      // update its status live as well
       setSelectedBooking((prev) =>
         prev && prev._id === cancelTarget._id
           ? { ...prev, status: 'Cancelled' }
@@ -324,7 +325,7 @@ const TrackBooking = () => {
       setCancelTarget(null);
     } catch (err) {
       console.error('Error cancelling booking:', err);
-      // 409: "already Approved" / 403: "only your own bookings" etc.
+      // Surfaced from the API: 409 "already Approved", 403 "only your own bookings", etc.
       error?.(
         'Cancel Failed',
         err.response?.data?.message ||
@@ -390,6 +391,7 @@ const TrackBooking = () => {
   const isDownloadable = (booking) =>
     booking.status === 'Approved' || booking.status === 'Active';
 
+  // Maps a booking status to its badge icon and Tailwind color classes
   const getStatusDetails = (status) => {
     if (status === 'Approved' || status === 'Active') {
       return {
@@ -426,7 +428,7 @@ const TrackBooking = () => {
       <Navbar />
 
       <main className="pt-32 pb-20 w-full px-6 sm:px-12 lg:px-20 flex-grow max-w-7xl mx-auto">
-        {/* Page heading */}
+        {/* ===== PAGE HEADING ===== */}
         <div className="mb-10 reveal">
           <div className="flex items-center gap-4 mb-4">
             <div className="h-px w-8 bg-gray-600" />
@@ -450,10 +452,10 @@ const TrackBooking = () => {
           </p>
         </div>
 
-        {/* Filters and search */}
+        {/* ===== FILTER TABS & SEARCH ===== */}
         <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 mb-8 reveal delay-100">
           <div className="flex gap-2 overflow-x-auto pb-2 w-full lg:w-auto hide-scrollbar">
-            {/* Tabs — Cancelled added for the FR-06 cancel feature */}
+            {/* Cancelled tab added for the FR-06 cancel feature */}
             {['All Bookings', 'Pending', 'Approved', 'Completed', 'Rejected', 'Cancelled'].map((tab) => (
               <button
                 key={tab}
@@ -493,7 +495,7 @@ const TrackBooking = () => {
           </div>
         </div>
 
-        {/* Booking list */}
+        {/* ===== BOOKING LIST ===== */}
         {loading ? (
           <Loader open={loading} full size="lg" text="Loading your bookings..." />
         ) : filteredBookings.length === 0 ? (
@@ -512,7 +514,7 @@ const TrackBooking = () => {
               const { Icon: StatusIcon, className: statusColor } =
                 getStatusDetails(booking.status);
 
-              // Static literal class from array — no dynamic purging issues
+              // Static literal class from the array — no purging issues
               const delayClass = REVEAL_DELAY_CLASSES[index % 4];
 
               return (
@@ -578,6 +580,7 @@ const TrackBooking = () => {
                       </div>
                     </div>
 
+                    {/* ===== CARD ACTIONS ===== */}
                     <div className="flex flex-wrap gap-3 mt-auto pt-4 border-t border-[#2a2a2a]">
                       <ActionButton
                         variant="ghost"
@@ -623,7 +626,7 @@ const TrackBooking = () => {
 
       <Footer />
 
-      {/* Booking details popup */}
+      {/* ===== BOOKING DETAILS MODAL ===== */}
       {selectedBooking && (
         <div
           className="fixed inset-0 z-[999] flex items-center justify-center px-4"
@@ -642,7 +645,7 @@ const TrackBooking = () => {
             aria-labelledby="booking-details-title"
             className="relative bg-[#1a1a1a] border border-[#2a2a2a] rounded-2xl w-full max-w-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden"
           >
-            {/* Popup header */}
+            {/* Modal header */}
             <div className="px-6 py-5 border-b border-[#2a2a2a] flex justify-between items-center">
               <div>
                 <h2
@@ -666,9 +669,9 @@ const TrackBooking = () => {
               </button>
             </div>
 
-            {/* Popup content */}
+            {/* Modal content */}
             <div className="p-6 sm:p-8 overflow-y-auto custom-scrollbar flex-grow">
-              {/* Equipment information */}
+              {/* ===== EQUIPMENT SUMMARY ===== */}
               <div className="flex flex-col sm:flex-row gap-5 items-center bg-[#131313] p-4 rounded-xl border border-[#2a2a2a] mb-6">
                 <img
                   src={getBookingImage(selectedBooking)}
@@ -688,7 +691,7 @@ const TrackBooking = () => {
                 </div>
               </div>
 
-              {/* Status */}
+              {/* ===== STATUS BANNER ===== */}
               <div
                 className={`p-4 rounded-xl border mb-6 flex items-center gap-3 ${
                   selectedBooking.status === 'Approved' ||
@@ -719,7 +722,7 @@ const TrackBooking = () => {
                 </div>
               </div>
 
-              {/* Rental dates */}
+              {/* ===== RENTAL DATES ===== */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
                 <div className="bg-[#131313] p-4 rounded-xl border border-[#2a2a2a]">
                   <div className="flex items-center gap-2 text-gray-400 text-xs mb-1">
@@ -742,7 +745,7 @@ const TrackBooking = () => {
                 </div>
               </div>
 
-              {/* Payment summary */}
+              {/* ===== PAYMENT SUMMARY ===== */}
               <div className="bg-[#131313] p-5 rounded-xl border border-[#2a2a2a] mb-6">
                 <h4 className="text-sm font-semibold text-gray-300 mb-4 border-b border-[#2a2a2a] pb-2">
                   Payment Summary
@@ -790,7 +793,7 @@ const TrackBooking = () => {
                 </div>
               </div>
 
-              {/* Optional notes */}
+              {/* ===== OPTIONAL NOTES ===== */}
               {selectedBooking.notes && (
                 <div className="bg-[#131313] p-4 rounded-xl border border-[#2a2a2a]">
                   <div className="flex items-center gap-2 text-gray-400 text-xs mb-2">
@@ -804,7 +807,7 @@ const TrackBooking = () => {
               )}
             </div>
 
-            {/* Popup actions */}
+            {/* Modal actions */}
             <div className="px-6 py-4 border-t border-[#2a2a2a] flex flex-col sm:flex-row gap-3">
               <ActionButton variant="ghost" full onClick={() => setSelectedBooking(null)}>
                 Close
@@ -829,8 +832,7 @@ const TrackBooking = () => {
                 </ActionButton>
               )}
 
-              {/* Cancel — details modal te open karala hari
-                  (Pending bookings witharak) */}
+              {/* Cancel — opens the confirmation dialog (Pending only) */}
               {selectedBooking?.status === 'Pending' && (
                 <ActionButton
                   variant="danger"
@@ -846,10 +848,8 @@ const TrackBooking = () => {
         </div>
       )}
 
-      {/* ==================================================================
-          CANCEL CONFIRMATION DIALOG (Screen #20)
-          "Are you sure?" glass modal — layered above the details modal
-          ================================================================== */}
+      {/* ===== CANCEL CONFIRMATION DIALOG (Screen #20) =====
+          "Are you sure?" glass modal, layered above the details modal */}
       {cancelTarget && (
         <div
           className="fixed inset-0 z-[1000] flex items-center justify-center px-4"
@@ -870,7 +870,7 @@ const TrackBooking = () => {
             className="relative bg-[#1a1a1a] border border-red-500/30 rounded-2xl w-full max-w-md shadow-2xl p-6 sm:p-8"
           >
             <div className="flex flex-col items-center text-center">
-              {/* Icon */}
+              {/* Warning icon */}
               <div className="w-16 h-16 rounded-full bg-red-500/10 border border-red-500/30 flex items-center justify-center mb-5 shadow-[0_0_20px_-5px_rgba(239,68,68,0.4)]">
                 <FiAlertTriangle size={30} className="text-red-400" />
               </div>
@@ -900,7 +900,7 @@ const TrackBooking = () => {
                 permanently withdrawn. The selected dates will be released.
               </p>
 
-              {/* Actions */}
+              {/* Confirm / dismiss actions */}
               <div className="flex gap-3 w-full">
                 <ActionButton
                   variant="ghost"

@@ -7,44 +7,46 @@ const path = require('path');
 dotenv.config();
 const app = express();
 
+// Serve the React app on localhost:5173 (3000 kept as fallback); allow cookies on cross-origin requests.
 app.use(cors({
   origin: ['http://localhost:5173', 'http://localhost:3000'],
   credentials: true,
 }));
 
-// ✅ Body parser — 5MB (base64 profile images walata)
+// ===== MIDDLEWARE & DATABASE =====
+// 5MB limit so base64-encoded profile images can ride through the JSON body.
 app.use(express.json({ limit: '5mb' }));
 
 mongoose.connect(process.env.MONGO_URI)
   .then(() => console.log('MongoDB Connected!'))
   .catch(err => console.log(err));
 
-// ---------- Routes ----------
+// ===== ROUTES =====
 app.use('/api/equipment', require('./routes/equipmentRoutes'));
 app.use('/api/bookings', require('./routes/bookingRoutes'));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
-// Auth routes (register / login / send-otp / verify-otp)
+// Auth: register / login / send-otp / verify-otp
 app.use('/api/auth', require('./routes/authRoutes'));
 
-// User routes (profile CRUD + password + photo)
-// 🔄 Denna共用 instance ekak — require cache eken ekma file eka load wei
+// Users: profile CRUD, password changes, photo uploads
+// Mounted twice (see below) — Node's require cache loads userRoutes.js
+// only once, so both mounts share the same router instance.
 const userRoutes = require('./routes/userRoutes');
 app.use('/api/users', userRoutes);
 
-// 🆕 Customer Directory alias — frontend eken GET /api/customers
-// userRoutes.js eke route eka ['/', '/customers']widihata cover kala nisa
-// meka hari yanne:
-//   GET /api/customers         → mount(/api/customers) + route(/)       ✅
-//   GET /api/users/customers   → mount(/api/users)     + route(/customers) ✅
+// Alias so the frontend can call GET /api/customers directly.
+// The /customers path is already covered inside userRoutes.js
+// (routes are defined for both '/' and '/customers'), so:
+//   GET /api/customers       -> mount(/api/customers) + route('/')        ✔
+//   GET /api/users/customers -> mount(/api/users)      + route('/customers') ✔
 app.use('/api/customers', userRoutes);
 
-// Notification routes
 app.use('/api/notifications', require('./routes/notificationRoutes'));
 
-// ---------- Test Route ----------
+// ===== TEST ROUTE =====
 app.get('/', (req, res) => res.send('API is running...'));
 
-// ---------- Server Start ----------
+// ===== SERVER START =====
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => console.log(`Server running on port ${PORT}`));

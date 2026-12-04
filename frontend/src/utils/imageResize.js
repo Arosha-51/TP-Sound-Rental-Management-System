@@ -1,6 +1,7 @@
-// 🖼️ imageResize.js — Crop + Resize + Compress helper
-// Circular crop preview data enawa, meken ACTUAL cropped square image eka hadala
-// base64 kannawanshen return karanawa (backend 2MB limit ekata hondatama yannawa)
+// ===== IMAGE CROP HELPER =====
+// imageResize.js — takes the circular crop preview's drag/zoom state and
+// produces the actual cropped square image, returned as a base64 JPEG
+// small enough for the backend's 2MB upload limit.
 
 /**
  * @param {string} imageSrc    - base64 data URL of the selected image
@@ -19,20 +20,21 @@ export const cropImage = (imageSrc, offset, zoom, cropSize = 200, outputSize = 5
       canvas.height = outputSize;
       const ctx = canvas.getContext('2d');
 
-      // Cover-fit math: full image eka frame eka fill karana widiyata scale
+      // Cover-fit math: scale the image so it fully fills the crop frame
       const scale = Math.max(cropSize / img.width, cropSize / img.height) * zoom;
 
       const drawWidth = img.width * scale;
       const drawHeight = img.height * scale;
 
-      // Drag offset eka center position ekata add karanawa
+      // Position the image so the drag offset moves it around the frame center
       const drawX = (cropSize - drawWidth) / 2 + offset.x;
       const drawY = (cropSize - drawHeight) / 2 + offset.y;
 
-      // Canvas ekata crop eka draw karanawa (output square eka = frame eka)
+      // Draw the frame's viewport onto the output canvas, rescaled to outputSize.
+      // The canvas is smaller than the frame view, so coordinates scale by (outputSize / cropSize)
       ctx.drawImage(img, drawX * (outputSize / cropSize), drawY * (outputSize / cropSize), drawWidth * (outputSize / cropSize), drawHeight * (outputSize / cropSize));
 
-      // JPEG quality 0.85 — size ekata compress
+      // Output as JPEG at 0.85 quality to keep the payload small
       resolve(canvas.toDataURL('image/jpeg', 0.85));
     };
     img.onerror = () => reject(new Error('Image load failed'));
