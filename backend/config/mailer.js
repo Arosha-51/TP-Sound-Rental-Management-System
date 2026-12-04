@@ -12,7 +12,11 @@ const transporter = nodemailer.createTransport({
     user: process.env.EMAIL_USER,
     pass: process.env.EMAIL_APP_PASS,
   },
+  connectionTimeout: 3000,
+  greetingTimeout: 3000,
+  socketTimeout: 3000,
 });
+
 
 /* ===== LOGO STRATEGY (PUBLIC URL FROM .env → EMAIL_LOGO_URL) ===== */
 const getLogoHtml = () => {
@@ -433,26 +437,35 @@ const buildProprietorEmail = (copy, hasLogo) => {
   return buildEmailShell(inner, hasLogo);
 };
 
+
 /* ===== SENDER HELPERS ===== */
 
 const sendProprietorAlert = async (purpose, data = {}) => {
-  const copy = getProprietorCopy(purpose, data);
-  await transporter.sendMail({
-    from: `"T.P. Sound & Musical Gear Rentals — Admin Alerts" <${process.env.EMAIL_USER}>`,
-    to: getProprietorEmail(),
-    subject: copy.subject,
-    html: buildProprietorEmail(copy, !!process.env.EMAIL_LOGO_URL),
-  });
+  try {
+    const copy = getProprietorCopy(purpose, data);
+    await transporter.sendMail({
+      from: `"T.P. Sound & Musical Gear Rentals — Admin Alerts" <${process.env.EMAIL_USER}>`,
+      to: getProprietorEmail(),
+      subject: copy.subject,
+      html: buildProprietorEmail(copy, !!process.env.EMAIL_LOGO_URL),
+    });
+  } catch (err) {
+    console.warn('[Mailer] Proprietor alert skipped:', err.message);
+  }
 };
 
 const sendOtpEmail = async (email, otp, fullName, purpose = 'register') => {
-  const copy = getPurposeCopy(purpose);
-  await transporter.sendMail({
-    from: `"T.P. Sound & Musical Gear Rentals" <${process.env.EMAIL_USER}>`,
-    to: email,
-    subject: copy.subject,
-    html: buildOtpEmail(fullName, otp, purpose, !!process.env.EMAIL_LOGO_URL),
-  });
+  try {
+    const copy = getPurposeCopy(purpose);
+    await transporter.sendMail({
+      from: `"T.P. Sound & Musical Gear Rentals" <${process.env.EMAIL_USER}>`,
+      to: email,
+      subject: copy.subject,
+      html: buildOtpEmail(fullName, otp, purpose, !!process.env.EMAIL_LOGO_URL),
+    });
+  } catch (err) {
+    console.warn('[Mailer] OTP email skipped:', err.message);
+  }
 };
 
 const sendBookingStatusEmail = async (
@@ -463,17 +476,15 @@ const sendBookingStatusEmail = async (
   equipmentName,
   extra = {}
 ) => {
-  const statusCopy = getBookingStatusCopy(status, bookingId, equipmentName, extra);
-  await transporter.sendMail({
-    from: `"T.P. Sound & Musical Gear Rentals" <${process.env.EMAIL_USER}>`,
-    to: email,
-    subject: statusCopy.subject,
-    html: buildBookingStatusEmail(fullName, statusCopy, !!process.env.EMAIL_LOGO_URL),
-  });
+  try {
+    const statusCopy = getBookingStatusCopy(status, bookingId, equipmentName, extra);
+    await transporter.sendMail({
+      from: `"T.P. Sound & Musical Gear Rentals" <${process.env.EMAIL_USER}>`,
+      to: email,
+      subject: statusCopy.subject,
+      html: buildBookingStatusEmail(fullName, statusCopy, !!process.env.EMAIL_LOGO_URL),
+    });
+  } catch (err) {
+    console.warn('[Mailer] Booking status email skipped:', err.message);
+  }
 };
-
-// sendOtpEmail stays the default export (existing require() callers
-// depend on it); the other senders attach as named properties.
-module.exports = sendOtpEmail;
-module.exports.sendBookingStatusEmail = sendBookingStatusEmail;
-module.exports.sendProprietorAlert = sendProprietorAlert;
