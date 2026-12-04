@@ -5,14 +5,16 @@ import {
   FiEye,
   FiSearch,
   FiX,
+  FiXCircle,
   FiClock,
   FiCheckCircle,
-  FiXCircle,
   FiCalendar,
   FiShield,
   FiFileText,
+  FiAlertTriangle, // Cancel confirmation dialog icon
+  FiTrash2,       // Cancel button icon
 } from 'react-icons/fi';
-// 🔄 FIX: react-hot-toast direct use eka ain — Premium Glass toasts useToast() eken
+// NOTE: react-hot-toast not used directly — Premium Glass toasts via useToast()
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Navbar from '../components/Navbar';
@@ -21,7 +23,8 @@ import Loader from '../components/Loader';
 
 /* =====================================================================
    LOCAL ACTION BUTTON (same as Profile.jsx — copy-pasted)
-   variants: 'primary' (green) | 'ghost' (neutral dark) | 'danger' (red)
+   variants: 'primary' (green) | 'ghost' (neutral dark) |
+             'danger' (red outline) | 'danger-solid' (solid red)
    ===================================================================== */
 function ActionButton({
   children,
@@ -130,22 +133,19 @@ const DEFAULT_IMAGE =
 const API_URL = 'http://localhost:5000/api';
 
 /* =====================================================================
-   ✅ FIX: Static delay classes — Tailwind JIT eken dynamic classes
-   (delay-100, delay-200...) purge wenna epa nisa literal string widiha
-   menna thiyenna oni. Array eken index % 4 eken safe rotate karanawa.
+   Static delay classes — Tailwind JIT purges dynamic class names,
+   so we keep them as literal strings and safely rotate by index % 4.
    ===================================================================== */
 const REVEAL_DELAY_CLASSES = ['delay-100', 'delay-200', 'delay-300', 'delay-400'];
 
 /* =====================================================================
-   🔑 NEW HELPER: Token eka kiyawanna — 'token' key eken hari,
-   nathnam 'userInfo' object eken hari (old sessions / fallback).
+   Token helper — reads 'token' key first, falls back to the 'userInfo'
+   object (older sessions may store the token inside it).
    ===================================================================== */
 const getStoredToken = () => {
-  // 1) Primary: 'token' key eken (AuthContext eken save wena thana)
   const direct = localStorage.getItem('token');
   if (direct) return direct;
 
-  // 2) Fallback: userInfo object eke token field eka thiyenawada balanna
   try {
     const storedUser = JSON.parse(localStorage.getItem('userInfo') || 'null');
     return storedUser?.token || null;
@@ -155,8 +155,6 @@ const getStoredToken = () => {
 };
 
 const TrackBooking = () => {
-  // 🔄 Premium glass toasts + logged-in user
-  // ✅ FIX: `info` destructure ekata add kala (handleDownloadPDF eke info?.() use wena nisa)
   const { success, error, info } = useToast() || {};
   const auth = useAuth();
   const { user } = auth || {};
@@ -168,13 +166,14 @@ const TrackBooking = () => {
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [downloadingId, setDownloadingId] = useState(null);
 
-  // 🆕 FIX: logged-in customer ge bookings witharak backend eken (JWT eken)
-  // (kalin GET /api/bookings eken okkoma users ge bookings awo)
+  // Cancel booking state (FR-06) + busy flag
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
+
+  // Fetch logged-in customer's bookings only (JWT protected route)
   useEffect(() => {
     const fetchBookings = async () => {
       try {
-        // 🔑 FIX: token read eka helper eken — 'token' key nathnam
-        // 'userInfo' object eken fallback karanawa (401 error eka fix)
         const token = getStoredToken();
 
         const response = await axios.get(`${API_URL}/bookings/my`, {
@@ -183,7 +182,6 @@ const TrackBooking = () => {
         setBookings(response.data);
       } catch (err) {
         console.error('Error loading bookings:', err);
-        // 🔄 FIX: premium glass error toast (kalin: raw white toast)
         error?.('Load Failed', 'Failed to load your bookings. Please try again.');
       } finally {
         setLoading(false);
@@ -191,6 +189,7 @@ const TrackBooking = () => {
     };
 
     fetchBookings();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Reveal animations for dynamically rendered content
@@ -218,23 +217,40 @@ const TrackBooking = () => {
     return () => observer.disconnect();
   }, [loading, filter, searchTerm]);
 
-  // Close popup with Escape key
+  // ✅ FIX: Escape key — close only the TOPMOST dialog.
+  // (Previously, closing the cancel modal via Escape also closed the
+  //  details modal behind it. Now they behave like proper layers.)
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape') setSelectedBooking(null);
+      if (event.key !== 'Escape') return;
+
+      if (cancelTarget) {
+        if (!cancelling) setCancelTarget(null);
+        return; // topmost layer handled — don't touch the modal below
+      }
+
+      if (selectedBooking) setSelectedBooking(null);
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [selectedBooking, cancelTarget, cancelling]);
+
+  // ✅ NEW: lock body scroll while any modal dialog is open
+  useEffect(() => {
+    const isModalOpen = Boolean(selectedBooking || cancelTarget);
+    document.body.style.overflow = isModalOpen ? 'hidden' : '';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [selectedBooking, cancelTarget]);
 
   const handleDownloadPDF = async (id, bookingId) => {
     try {
       setDownloadingId(id);
-      // 🔄 FIX: premium glass info toast — download start
       info?.('Preparing Contract', 'Your rental contract PDF is being generated...');
 
-      // 🔑 FIX: contract download ekatath token eka yawanawa (protect route nisa)
+      // Contract endpoint is a protected route — always send the token
       const token = getStoredToken();
 
       const response = await axios.get(`${API_URL}/bookings/${id}/contract`, {
@@ -252,19 +268,75 @@ const TrackBooking = () => {
       link.remove();
       window.URL.revokeObjectURL(url);
 
-      // 🔄 FIX: premium glass success toast (kalin: raw white toast)
       success?.('Contract Downloaded!', `Rental contract ${bookingId} saved to your device.`);
     } catch (err) {
       console.error('Error downloading contract:', err);
-      // 🔄 FIX: premium glass error toast
       error?.('Download Failed', 'Could not download the PDF contract. Please try again.');
     } finally {
       setDownloadingId(null);
     }
   };
 
-  // 🆕 FIX: My Bookings page eka logged-in customer ge bookings witharak
-  // (GET /api/bookings eken okkoma users ge bookings enawa — customer filter karanawa)
+  /* ==================================================================
+     CANCEL BOOKING (FR-06 / UC-13)
+     Backend: PUT /api/bookings/:id/cancel (own JWT)
+     Rules:
+       - Pending bookings only
+       - Ownership enforced server-side (JWT)
+       - Cancelled booking frees its date range for new bookings
+     ================================================================== */
+  const handleCancelBooking = async () => {
+    if (!cancelTarget) return;
+
+    try {
+      setCancelling(true);
+
+      const token = getStoredToken();
+
+      await axios.put(
+        `${API_URL}/bookings/${cancelTarget._id}/cancel`,
+        {},
+        { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+      );
+
+      // Update list without a page reload
+      setBookings((prev) =>
+        prev.map((booking) =>
+          booking._id === cancelTarget._id
+            ? { ...booking, status: 'Cancelled' }
+            : booking
+        )
+      );
+
+      // ✅ FIX: if the details modal is showing this same booking,
+      // update its status live too (instead of the old dead no-op code).
+      setSelectedBooking((prev) =>
+        prev && prev._id === cancelTarget._id
+          ? { ...prev, status: 'Cancelled' }
+          : prev
+      );
+
+      success?.(
+        'Booking Cancelled!',
+        `${cancelTarget.bookingId} has been cancelled. The selected dates are now free.`
+      );
+
+      setCancelTarget(null);
+    } catch (err) {
+      console.error('Error cancelling booking:', err);
+      // 409: "already Approved" / 403: "only your own bookings" etc.
+      error?.(
+        'Cancel Failed',
+        err.response?.data?.message ||
+          'Could not cancel this booking. Please try again.'
+      );
+      setCancelTarget(null);
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  // Safety filter: only show the logged-in customer's bookings client-side too
   const myBookings = user
     ? bookings.filter((booking) => {
         const customerId = booking.customerId?._id || booking.customerId;
@@ -287,6 +359,8 @@ const TrackBooking = () => {
         booking.status === 'Approved' || booking.status === 'Active';
     }
     if (filter === 'Completed') matchesFilter = booking.status === 'Completed';
+    if (filter === 'Rejected') matchesFilter = booking.status === 'Rejected';
+    if (filter === 'Cancelled') matchesFilter = booking.status === 'Cancelled';
 
     return matchesSearch && matchesFilter;
   });
@@ -379,7 +453,8 @@ const TrackBooking = () => {
         {/* Filters and search */}
         <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 mb-8 reveal delay-100">
           <div className="flex gap-2 overflow-x-auto pb-2 w-full lg:w-auto hide-scrollbar">
-            {['All Bookings', 'Pending', 'Approved', 'Completed'].map((tab) => (
+            {/* Tabs — Cancelled added for the FR-06 cancel feature */}
+            {['All Bookings', 'Pending', 'Approved', 'Completed', 'Rejected', 'Cancelled'].map((tab) => (
               <button
                 key={tab}
                 onClick={() => setFilter(tab)}
@@ -437,7 +512,7 @@ const TrackBooking = () => {
               const { Icon: StatusIcon, className: statusColor } =
                 getStatusDetails(booking.status);
 
-              // ✅ FIX: Static literal class from array — no dynamic purge
+              // Static literal class from array — no dynamic purging issues
               const delayClass = REVEAL_DELAY_CLASSES[index % 4];
 
               return (
@@ -465,7 +540,7 @@ const TrackBooking = () => {
                   <div className="flex-1 w-full flex flex-col justify-between py-1">
                     <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-4">
                       <div>
-                        <div className="flex items-center gap-3 mb-2">
+                        <div className="flex items-center gap-3 mb-2 flex-wrap">
                           <p className="text-xs font-mono text-gray-500 bg-[#1a1a1a] border border-[#2a2a2a] px-2 py-1 rounded">
                             ID: {booking.bookingId}
                           </p>
@@ -524,6 +599,17 @@ const TrackBooking = () => {
                           {downloadingId === booking._id
                             ? 'Downloading...'
                             : 'Download Contract'}
+                        </ActionButton>
+                      )}
+
+                      {/* Cancel — Pending bookings only (FR-06.1 / UC-13) */}
+                      {booking.status === 'Pending' && (
+                        <ActionButton
+                          variant="danger"
+                          onClick={() => setCancelTarget(booking)}
+                        >
+                          <FiTrash2 size={16} />
+                          Cancel Booking
                         </ActionButton>
                       )}
                     </div>
@@ -742,6 +828,99 @@ const TrackBooking = () => {
                     : 'Download PDF Contract'}
                 </ActionButton>
               )}
+
+              {/* Cancel — details modal te open karala hari
+                  (Pending bookings witharak) */}
+              {selectedBooking?.status === 'Pending' && (
+                <ActionButton
+                  variant="danger"
+                  full
+                  onClick={() => setCancelTarget(selectedBooking)}
+                >
+                  <FiTrash2 size={18} />
+                  Cancel Booking
+                </ActionButton>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* ==================================================================
+          CANCEL CONFIRMATION DIALOG (Screen #20)
+          "Are you sure?" glass modal — layered above the details modal
+          ================================================================== */}
+      {cancelTarget && (
+        <div
+          className="fixed inset-0 z-[1000] flex items-center justify-center px-4"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !cancelling) {
+              setCancelTarget(null);
+            }
+          }}
+        >
+          {/* Darker overlay — sits above the details modal, two layers deep */}
+          <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" />
+
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cancel-confirm-title"
+            className="relative bg-[#1a1a1a] border border-red-500/30 rounded-2xl w-full max-w-md shadow-2xl p-6 sm:p-8"
+          >
+            <div className="flex flex-col items-center text-center">
+              {/* Icon */}
+              <div className="w-16 h-16 rounded-full bg-red-500/10 border border-red-500/30 flex items-center justify-center mb-5 shadow-[0_0_20px_-5px_rgba(239,68,68,0.4)]">
+                <FiAlertTriangle size={30} className="text-red-400" />
+              </div>
+
+              {/* Title & message */}
+              <h2
+                id="cancel-confirm-title"
+                className="text-xl font-semibold text-white mb-2"
+              >
+                Cancel this booking?
+              </h2>
+              <p className="text-gray-400 text-sm leading-relaxed mb-2">
+                You are about to cancel{' '}
+                <span className="font-mono text-[#43B062]">
+                  {cancelTarget.bookingId}
+                </span>{' '}
+                —{' '}
+                <span className="text-gray-300 font-medium">
+                  {cancelTarget.equipmentId?.name || 'this equipment'}
+                </span>
+                .
+              </p>
+              <p className="text-gray-500 text-xs mb-6">
+                ({formatDate(cancelTarget.startDate)} —{' '}
+                {formatDate(cancelTarget.endDate)})<br />
+                This action cannot be undone and the request will be
+                permanently withdrawn. The selected dates will be released.
+              </p>
+
+              {/* Actions */}
+              <div className="flex gap-3 w-full">
+                <ActionButton
+                  variant="ghost"
+                  full
+                  disabled={cancelling}
+                  onClick={() => setCancelTarget(null)}
+                >
+                  Keep Booking
+                </ActionButton>
+
+                <ActionButton
+                  variant="danger-solid"
+                  full
+                  disabled={cancelling}
+                  onClick={handleCancelBooking}
+                >
+                  <FiTrash2 size={16} />
+                  {cancelling ? 'Cancelling...' : 'Yes, Cancel It'}
+                </ActionButton>
+              </div>
             </div>
           </section>
         </div>

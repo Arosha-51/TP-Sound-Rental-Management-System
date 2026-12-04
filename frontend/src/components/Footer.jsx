@@ -7,13 +7,13 @@ function Footer() {
   const navigate = useNavigate();
   const location = useLocation(); // දැනට ඉන්න පේජ් එක බලන්න
   const [activeModal, setActiveModal] = useState(null);
-  
+
   // --- Animation States ---
   const [bubbles, setBubbles] = useState([]);
   const lastTimeRef = useRef(0);
   const [clickedId, setClickedId] = useState(null);
   const [isMouseIn, setIsMouseIn] = useState(false);
-  
+
   // Ref to keep track of active timeouts for cleanup
   const timeoutsRef = useRef([]);
 
@@ -35,7 +35,7 @@ function Footer() {
       const rect = e.currentTarget.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
-      
+
       const newBubble = {
         id: now,
         x,
@@ -45,14 +45,14 @@ function Footer() {
         drift: (Math.random() - 0.5) * 80 // Random horizontal movement
       };
 
-      setBubbles((prev) => [...prev.slice(-20), newBubble]); 
+      setBubbles((prev) => [...prev.slice(-20), newBubble]);
       lastTimeRef.current = now;
 
       // Automatically remove the bubble after 2 seconds (to keep DOM clean)
       const timeoutId = setTimeout(() => {
         setBubbles((prev) => prev.filter((b) => b.id !== newBubble.id));
       }, 2000);
-      
+
       timeoutsRef.current.push(timeoutId);
     }
   };
@@ -60,9 +60,66 @@ function Footer() {
   // Handle click animation
   const handleItemClick = (e, id, action) => {
     setClickedId(id);
-    setTimeout(() => setClickedId(null), 450); 
+    setTimeout(() => setClickedId(null), 450);
     if (action) action();
   };
+
+  /* =====================================================================
+     ✨ MODAL ACCEPT BUTTON — Profile.jsx එකේ ActionButton style එකමයි
+        (click-point ripple + shine sweep + hover lift + active squash
+        + green glow + focus ring). Popup 3 ඇතුළේ button එකට විතරයි!
+     ===================================================================== */
+  function ModalAcceptButton({ onClick }) {
+    const [ripples, setRipples] = useState([]);
+
+    const handleClick = (e) => {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const size = Math.max(rect.width, rect.height) * 2;
+      const ripple = {
+        rid: Date.now(),
+        size,
+        x: e.clientX - rect.left - size / 2,
+        y: e.clientY - rect.top - size / 2,
+      };
+      setRipples((r) => [...r, ripple]);
+      setTimeout(() => setRipples((r) => r.filter((i) => i.rid !== ripple.rid)), 600);
+      if (onClick) onClick(e);
+    };
+
+    return (
+      <button
+        onClick={handleClick}
+        className="group/btn relative overflow-hidden w-full bg-[#43B062] text-black font-bold py-3.5 rounded-lg
+                   flex justify-center items-center select-none will-change-transform
+                   transition-all duration-300 ease-out
+                   hover:bg-[#4dc76f] hover:-translate-y-1 hover:scale-[1.02]
+                   hover:shadow-[0_10px_25px_-5px_rgba(67,176,98,0.6)]
+                   hover:ring-1 hover:ring-[#43B062]/50
+                   active:scale-[0.96] active:duration-75
+                   focus:outline-none focus-visible:ring-2 focus-visible:ring-[#43B062]"
+      >
+        {/* ✨ Shine Sweep Layer (ActionButton widiyatama — white sweep) */}
+        <span className="absolute inset-0 pointer-events-none">
+          <span
+            className="absolute top-0 left-0 h-full w-1/2 -translate-x-[150%] skew-x-[-20deg]
+                       bg-gradient-to-r from-transparent via-white/40 to-transparent
+                       transition-transform duration-700 ease-out group-hover/btn:translate-x-[350%]"
+          ></span>
+        </span>
+
+        {/* 💧 Ripple Burst (click point eke) */}
+        {ripples.map((r) => (
+          <span
+            key={r.rid}
+            className="absolute rounded-full bg-white/30 pointer-events-none animate-[ripple_0.6s_ease-out_forwards]"
+            style={{ width: r.size, height: r.size, left: r.x, top: r.y }}
+          ></span>
+        ))}
+
+        <span className="relative z-10">I Understand &amp; Accept</span>
+      </button>
+    );
+  }
 
   const modalData = {
     terms: {
@@ -143,19 +200,25 @@ function Footer() {
         {`
           /* Float Up Animation */
           @keyframes floatUp {
-            0% { 
-              transform: translateY(0) scale(0.8) translateX(0); 
+            0% {
+              transform: translateY(0) scale(0.8) translateX(0);
             }
-            100% { 
-              transform: translateY(-120px) scale(1) translateX(var(--drift)); 
+            100% {
+              transform: translateY(-120px) scale(1) translateX(var(--drift));
             }
           }
-          
+
           .animate-bubble {
             animation: floatUp 2s cubic-bezier(0.25, 1, 0.5, 1) forwards;
             text-shadow: 0 0 10px rgba(67, 176, 98, 0.6);
           }
-          
+
+          /* ✨ Ripple keyframes (ActionButton style — modal accept button එකට විතරයි) */
+          @keyframes ripple {
+            from { transform: scale(0); opacity: 0.6; }
+            to { transform: scale(1); opacity: 0; }
+          }
+
           /* Distinct bouncy click animation */
           @keyframes bounceClickEffect {
             0% { transform: scale(1); }
@@ -163,7 +226,7 @@ function Footer() {
             60% { transform: scale(1.1); color: #43B062; text-shadow: 0 0 20px rgba(67, 176, 98, 1); }
             100% { transform: scale(1); text-shadow: none; color: inherit; }
           }
-          
+
           .animate-click {
             animation: bounceClickEffect 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.275);
             display: inline-block;
@@ -171,13 +234,13 @@ function Footer() {
         `}
       </style>
 
-      <footer 
+      <footer
         className="relative bg-[#0a0a0a] border-t border-[#2a2a2a] pt-16 pb-8 mt-auto z-40 overflow-hidden group"
         onMouseMove={handleMouseMove}
         onMouseEnter={() => setIsMouseIn(true)}
         onMouseLeave={() => setIsMouseIn(false)}
       >
-        
+
         {/* Floating Musical Notes Container */}
         <div className="absolute inset-0 pointer-events-none z-0 overflow-hidden">
           {bubbles.map((bubble) => (
@@ -204,7 +267,7 @@ function Footer() {
         {/* Actual Footer Content */}
         <div className="max-w-7xl mx-auto px-6 relative z-10">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-12 mb-12">
-            
+
             {/* Brand Column */}
             <div>
               <div className="flex items-center gap-3 mb-6">
@@ -224,8 +287,8 @@ function Footer() {
               <h3 className="text-white font-semibold mb-6 uppercase tracking-wider text-sm">Quick Links</h3>
               <ul className="space-y-4">
                 <li>
-                  <Link 
-                    to="/" 
+                  <Link
+                    to="/"
                     onClick={(e) => {
                       handleItemClick(e, 'link-home');
                       // මෙතන තමයි වෙනස. අපි දැනටමත් Home එකේ ඉන්නවා නම් විතරක් උඩට ස්ක්‍රෝල් වෙන්න.
@@ -240,8 +303,8 @@ function Footer() {
                   </Link>
                 </li>
                 <li>
-                  <Link 
-                    to="/catalog" 
+                  <Link
+                    to="/catalog"
                     onClick={(e) => handleItemClick(e, 'link-catalog')}
                     className={`text-gray-400 text-sm hover:text-[#43B062] transition-colors ${clickedId === 'link-catalog' ? 'animate-click text-[#43B062]' : ''}`}
                   >
@@ -249,8 +312,8 @@ function Footer() {
                   </Link>
                 </li>
                 <li>
-                  <Link 
-                    to="/track" 
+                  <Link
+                    to="/track"
                     onClick={(e) => handleItemClick(e, 'link-track')}
                     className={`text-gray-400 text-sm hover:text-[#43B062] transition-colors ${clickedId === 'link-track' ? 'animate-click text-[#43B062]' : ''}`}
                   >
@@ -258,8 +321,8 @@ function Footer() {
                   </Link>
                 </li>
                 <li>
-                  <Link 
-                    to="/login" 
+                  <Link
+                    to="/login"
                     onClick={(e) => handleItemClick(e, 'link-login')}
                     className={`text-gray-400 text-sm hover:text-[#43B062] transition-colors ${clickedId === 'link-login' ? 'animate-click text-[#43B062]' : ''}`}
                   >
@@ -269,37 +332,37 @@ function Footer() {
               </ul>
             </div>
 
-            {/* Support */}
+            {/* Support — ✅ ORIGINAL plain style එකටම ආපහු දැම්මා (image 2 එකේ cross කරපු glow style එක නෑ) */}
             <div>
               <h3 className="text-white font-semibold mb-6 uppercase tracking-wider text-sm">Support</h3>
               <ul className="space-y-4">
                 <li>
-                  <button 
-                    onClick={(e) => handleItemClick(e, 'btn-terms', () => setActiveModal('terms'))} 
+                  <button
+                    onClick={(e) => handleItemClick(e, 'btn-terms', () => setActiveModal('terms'))}
                     className={`text-gray-400 text-sm hover:text-[#43B062] transition-colors text-left ${clickedId === 'btn-terms' ? 'animate-click text-[#43B062]' : ''}`}
                   >
                     Terms & Conditions
                   </button>
                 </li>
                 <li>
-                  <button 
-                    onClick={(e) => handleItemClick(e, 'btn-privacy', () => setActiveModal('privacy'))} 
+                  <button
+                    onClick={(e) => handleItemClick(e, 'btn-privacy', () => setActiveModal('privacy'))}
                     className={`text-gray-400 text-sm hover:text-[#43B062] transition-colors text-left ${clickedId === 'btn-privacy' ? 'animate-click text-[#43B062]' : ''}`}
                   >
                     Privacy Policy
                   </button>
                 </li>
                 <li>
-                  <button 
-                    onClick={(e) => handleItemClick(e, 'btn-damage', () => setActiveModal('damage'))} 
+                  <button
+                    onClick={(e) => handleItemClick(e, 'btn-damage', () => setActiveModal('damage'))}
                     className={`text-gray-400 text-sm hover:text-[#43B062] transition-colors text-left ${clickedId === 'btn-damage' ? 'animate-click text-[#43B062]' : ''}`}
                   >
                     Damage Liability Policy
                   </button>
                 </li>
                 <li>
-                  <button 
-                    onClick={(e) => handleItemClick(e, 'btn-faq', () => navigate('/', { state: { scrollTo: 'faq' } }))} 
+                  <button
+                    onClick={(e) => handleItemClick(e, 'btn-faq', () => navigate('/', { state: { scrollTo: 'faq' } }))}
                     className={`text-gray-400 text-sm hover:text-[#43B062] transition-colors text-left ${clickedId === 'btn-faq' ? 'animate-click text-[#43B062]' : ''}`}
                   >
                     FAQ
@@ -318,11 +381,11 @@ function Footer() {
                 </li>
                 <li className="flex items-center gap-3 hover:-translate-y-1 transition-transform duration-300 cursor-pointer group/item">
                   <FiPhone className="text-[#43B062] flex-shrink-0 group-hover/item:rotate-12 transition-transform" />
-                  <span className="text-gray-400 text-sm group-hover/item:text-white transition-colors">+94 77 123 4567</span>
+                  <span className="text-gray-400 text-sm group-hover/item:text-white transition-colors">+94 71 551 9846</span>
                 </li>
                 <li className="flex items-center gap-3 hover:-translate-y-1 transition-transform duration-300 cursor-pointer group/item">
                   <FiMail className="text-[#43B062] flex-shrink-0 group-hover/item:-rotate-12 transition-transform" />
-                  <span className="text-gray-400 text-sm group-hover/item:text-white transition-colors">info@tpsound.lk</span>
+                  <span className="text-gray-400 text-sm group-hover/item:text-white transition-colors">tpsound.info@gmail.com</span>
                 </li>
               </ul>
             </div>
@@ -339,9 +402,9 @@ function Footer() {
       {/* REALISTIC GLASSMORPHISM MODAL LOGIC */}
       {activeModal && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 bg-black/60 backdrop-blur-sm transition-opacity duration-300">
-          
+
           <div className="bg-[#0f0f0f]/80 backdrop-blur-2xl border border-white/10 rounded-2xl w-full max-w-xl shadow-[0_20px_50px_rgba(0,0,0,0.5)] relative flex flex-col max-h-[85vh] animate-fade-in-up">
-            
+
             <div className="px-6 py-5 border-b border-white/10 flex justify-between items-start">
               <div>
                 <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
@@ -349,7 +412,7 @@ function Footer() {
                 </h2>
                 <p className="text-gray-400 text-sm mt-1">{modalData[activeModal].subtitle}</p>
               </div>
-              <button 
+              <button
                 onClick={() => setActiveModal(null)}
                 className="bg-white/5 text-gray-400 hover:text-white hover:bg-white/10 p-2 rounded-full transition-all duration-300"
               >
@@ -364,12 +427,8 @@ function Footer() {
             </div>
 
             <div className="px-6 py-5 border-t border-white/10 bg-[#0f0f0f]/50 rounded-b-2xl">
-              <button 
-                onClick={() => setActiveModal(null)}
-                className="w-full bg-[#43B062] text-black font-bold py-3.5 rounded-lg hover:bg-[#369a50] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_5px_15px_-5px_rgba(67,176,98,0.5)] flex justify-center items-center"
-              >
-                I Understand & Accept
-              </button>
+              {/* ✨ Modified: ActionButton-style animation — popup 3 ඇතුළේ button එක විතරයි */}
+              <ModalAcceptButton onClick={() => setActiveModal(null)} />
             </div>
 
           </div>

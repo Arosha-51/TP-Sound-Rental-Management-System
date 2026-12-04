@@ -70,6 +70,80 @@ const rangesOverlap = (aStart, aEnd, bStart, bEnd) => {
 };
 
 /* =====================================================================
+   ⭐ CATEGORY-SPECIFIC FEATURES
+   ---------------------------------------------------------------------
+   Item Details page එකේ "What's Included & Features" section එකට
+   equipment එකේ category එකට ගැලපෙන features විතරක් පේනවා.
+   (Drum kit එකට "Fresh strings" වගේ වැරදි features නොපෙන්නන්න)
+
+   Priority order:
+     1. Backend item.features array එකක් තියෙනවා නම් → ඒක විතරක්
+     2. Category keyword match → ඒ category එකේ features
+     3. Match නොවුනොත් → generic defaults
+   ===================================================================== */
+const FEATURES_BY_CATEGORY = [
+  {
+    keywords: ['drum', 'percussion'],
+    features: [
+      'Full drum head set installed',
+      'Drum sticks & tuning key included',
+      'Hardware & cymbals included',
+      'Fully tuned & stage-ready',
+    ],
+  },
+  {
+    keywords: ['guitar', 'bass'],
+    features: [
+      'Fresh strings installed',
+      'Deluxe gig bag / hard case included',
+      'Instrument cable & strap included',
+      'Fully tested & tuned',
+    ],
+  },
+  {
+    keywords: ['keyboard', 'synth', 'piano'],
+    features: [
+      'Power adapter included',
+      'Sustain pedal included',
+      'Adjustable keyboard stand included',
+      'Fully tested & factory reset',
+    ],
+  },
+  {
+    keywords: ['mixer', 'pa ', 'pa system', 'audio', 'sound', 'speaker', 'amplifier', 'amp'],
+    features: [
+      'XLR & TRS cables included',
+      'Power supply included',
+      'All channels tested & clean',
+      'Rack-mount ready hardware',
+    ],
+  },
+];
+
+// කිසිම category එකක් match නොවුනොත් යන ඒවා
+const DEFAULT_FEATURES = [
+  'Fully tested & quality checked',
+  'All essential accessories included',
+  'Cleaned & sanitized before pickup',
+  'Ready for gigs & studio sessions',
+];
+
+const getFeaturesForItem = (item) => {
+  // 1️⃣ Backend එකෙන් එන custom features තියෙනවා නම් ඒකම use කරනවා
+  if (Array.isArray(item?.features) && item.features.length > 0) {
+    return item.features.filter(Boolean).slice(0, 4);
+  }
+
+  // 2️⃣ Category + name එක keyword match කරලා බලනවා
+  const haystack = `${item?.category || ''} ${item?.name || ''}`.toLowerCase();
+  const matched = FEATURES_BY_CATEGORY.find((group) =>
+    group.keywords.some((kw) => haystack.includes(kw))
+  );
+
+  return matched ? matched.features : DEFAULT_FEATURES;
+};
+
+/* =====================================================================
    GLOBAL KEYFRAMES
    ===================================================================== */
 if (typeof document !== 'undefined' && !document.getElementById('tp-itemdetails-anim-styles')) {
@@ -704,6 +778,9 @@ function ItemDetails() {
 
   const slides = useMemo(() => (item ? buildGallery(item, getMainImage(item)) : []), [item]);
 
+  // ⭐ Category-specific features — item එක load වුනාම මෙතනම calculate වෙනවා
+  const itemFeatures = useMemo(() => (item ? getFeaturesForItem(item) : []), [item]);
+
   const canBook =
     item?.status === 'Available' &&
     Object.keys(dateErrors).length === 0 &&
@@ -905,11 +982,11 @@ function ItemDetails() {
               </div>
             </Reveal>
 
-            {/* ========== Features ========== */}
+            {/* ========== Features (⭐ Category-specific) ========== */}
             <Reveal delay="delay-100" className="pt-10">
-              <h3 className="text-white font-bold mb-5 text-lg">What's Included & Features</h3>
+              <h3 className="text-white font-bold mb-5 text-lg">What's Included &amp; Features</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm text-gray-300">
-                {['Includes deluxe hard case', 'Instrument cable included', 'Fresh strings installed', 'Fully tested & tuned'].map((feature) => (
+                {itemFeatures.map((feature) => (
                   <div key={feature} className="flex items-center gap-3 bg-[#131313]/50 p-3.5 rounded-xl border border-white/5 hover:border-[#43B062]/30 transition-colors">
                     <div className="w-5 h-5 rounded-full bg-[#43B062]/10 flex items-center justify-center shrink-0">
                       <FiCheck className="text-[#43B062] text-xs" />
