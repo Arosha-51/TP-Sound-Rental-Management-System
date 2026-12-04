@@ -4,48 +4,59 @@ const Equipment = require('../models/Equipment');
 const User = require('../models/User');
 const PDFDocument = require('pdfkit');
 const path = require('path');
+const Notification = require('../models/Notification');
+const { sendBookingStatusEmail, sendProprietorAlert } = require('../config/mailer');
+
+// ============================================
+// 🏢 BUSINESS CONSTANTS
+// ============================================
+const BUSINESS_NAME = 'T.P. Sound & Musical Gear Rentals';
+const BUSINESS_NAME_SHORT = 'T.P. Sound & Musical Gear';
+const BUSINESS_LOCATION = 'Kuruwita, Sri Lanka';
+const BUSINESS_PHONE = '0715519846';
+const BUSINESS_WEBSITE = 'https://tpsound-portal.vercel.app';
+
+// 🎨 PRINT-FRIENDLY BRAND THEME (Minimal Ink)
+const BRAND = {
+  accent: '#2e7d42',
+  ink: '#111111',
+  inkMuted: '#444444',
+  line: '#cccccc',
+  lineLight: '#e8e8e8',
+  bgFill: '#f2f2f2',
+  paper: '#ffffff',
+  watermark: '#e0e0e0',
+};
+
+// 📐 PAGE GEOMETRY
+const PAGE_MARGIN = 40;
+const PAGE_WIDTH = 595.28;
+const CONTENT_W = PAGE_WIDTH - PAGE_MARGIN * 2;
 
 // ============================================
 // HELPERS
 // ============================================
 
-// ============================================
-// 🔄 FIX: Booking ID generation — SEQUENTIAL විදියට යනවා (#TP-2026-001, 002, 003...)
-// ❌ කලින් bug එක: counter එක දවසෙන් දවසට reset වුන නිසා,
-//    candidate ID එක පරණ bookings එක්ක collide වෙලා retry 5ම fail වෙලා
-//    fallback (Date.now() suffix) එකට වැටුනා → #TP-2026-23285 වගේ random numbers
-// ✅ දැන්: counter එක අවුරුද්දට reset වෙනවා (daily reset නෑ) —
-//    මේ අවුරුද්දේ තියෙන bookings ගණන + 1, duplicate නම් number එක increment කරනවා
-// ============================================
 const generateUniqueBookingId = async (maxRetries = 25) => {
   const currentYear = new Date().getFullYear();
   const prefix = `#TP-${currentYear}-`;
 
-  // මේ අවුරුද්දේ (daily reset නැතුව) තියෙන bookings ගණන
   const countThisYear = await Booking.countDocuments({
     bookingId: { $regex: `^${prefix}\\d+$` },
   });
 
-  // ඊළඟ number එක = count + 1
   let nextNum = countThisYear + 1;
 
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     const candidate = prefix + String(nextNum).padStart(3, '0');
-
-    // Duplicate check — තියෙනවා නම් ඊළඟ number එකට jump කරනවා
-    // (booking delete වුනාම count එක අඩු වෙන නිසා මේ safety loop එක අනිවාර්යයි)
     const exists = await Booking.findOne({ bookingId: candidate }).lean();
-    if (!exists) {
-      return candidate; // ✅ #TP-2026-001, #TP-2026-002, #TP-2026-003 ...
-    }
+    if (!exists) return candidate;
     nextNum += 1;
   }
 
-  // Safety fallback (25 retries වුනාට පස්සේ විතරයි — practically වෙන්නේ නෑ)
   return `#TP-${currentYear}-${Date.now().toString().slice(-5)}`;
 };
 
-// Date-range overlap check එකට පොදු query එක
 const buildOverlapQuery = (equipmentId, start, end) => ({
   equipmentId,
   status: { $in: ['Pending', 'Approved', 'Active'] },
@@ -53,8 +64,494 @@ const buildOverlapQuery = (equipmentId, start, end) => ({
   endDate: { $gte: start },
 });
 
+// ✅ FIX: SINGLE SOURCE OF TRUTH for all money displays.
+// Old bug: old bookings missing rentalFee/securityDeposit fell back to
+// (totalFee - 5000) and deposit=5000, which ignored the equipment's real
+// values → PDF showed wrong AMOUNT (e.g. 19,000) and wrong deposit.
+// Resolution order:
+//   deposit   → booking.securityDeposit ?? equipment.securityDeposit ?? 5000
+//   rentalFee → booking.rentalFee ?? (equipment.dailyRate × days) ?? (totalFee - deposit)
+//   totalFee  → booking.totalFee ?? (rentalFee + deposit)
+const resolveBookingMoney = (booking) => {
+  const start = new Date(booking.startDate);
+  const end = new Date(booking.endDate);
+  const days = !isNaN(start.getTime()) && !isNaN(end.getTime())
+    ? Math.max(1, Math.ceil((end - start) / (1000 * 60 * 60 * 24)))
+    : 1;
+
+  const eqDailyRate = booking.equipmentId?.dailyRate || null;
+  const eqDeposit = booking.equipmentId?.securityDeposit || null;
+
+  const deposit = booking.securityDeposit
+    ?? eqDeposit
+    ?? 5000;
+
+  const rentalFee = booking.rentalFee
+    ?? (eqDailyRate != null ? eqDailyRate * days : null)
+    ?? (booking.totalFee != null ? booking.totalFee - deposit : 0);
+
+  const totalFee = booking.totalFee ?? (rentalFee + deposit);
+
+  return { days, deposit, rentalFee, totalFee };
+};
+
 // ============================================
-// 0. CHECK AVAILABILITY (Frontend "Book Now" එකට කලින්) 🆕
+// 🔔 NOTIFICATION HELPERS (Customer + Admin)
+// ============================================
+
+const safeCreateNotification = async (data) => {
+  try {
+    await Notification.create(data);
+  } catch (err) {
+    console.error('⚠️ Customer notification failed (non-blocking):', err.message);
+  }
+};
+
+const notifyAdmin = async (data) => {
+  try {
+    await Notification.create({
+      user: null,
+      targetRole: 'proprietor',
+      type: data.type,
+      title: data.title,
+      message: data.message,
+      bookingId: data.bookingId,
+    });
+  } catch (err) {
+    console.error('⚠️ Admin notification failed (non-blocking):', err.message);
+  }
+};
+
+const emailProprietor = async (purpose, data) => {
+  try {
+    await sendProprietorAlert(purpose, data);
+    console.log(`👑 Proprietor email sent → ${purpose} | ${data.bookingId}`);
+  } catch (err) {
+    console.error('⚠️ Proprietor email failed (non-blocking):', err.message);
+  }
+};
+
+const shouldSendCustomerEmail = async (customerId) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(customerId)) return false;
+    const customer = await User.findById(customerId).select('notificationPrefs');
+    return customer?.notificationPrefs?.emailAlerts !== false;
+  } catch (err) {
+    console.error('⚠️ emailAlerts pref check failed, defaulting to no-send:', err.message);
+    return false;
+  }
+};
+
+const notifyCustomerStatus = async (
+  booking,
+  status,
+  { customerId, customerName, equipmentName, title, message, extra = {} } = {}
+) => {
+  const custId = customerId || booking.customerId?._id || booking.customerId;
+  const eqName = equipmentName || booking.equipmentId?.name || 'your equipment';
+  const name = customerName || booking.customerId?.name || 'Customer';
+
+  try {
+    if (await shouldSendCustomerEmail(custId)) {
+      const user = await User.findById(custId).select('email');
+      if (user?.email) {
+        await sendBookingStatusEmail(user.email, name, status, booking.bookingId, eqName, extra);
+        console.log(`📧 Status email sent → ${status} | ${booking.bookingId}`);
+      }
+    }
+  } catch (err) {
+    console.error('⚠️ Status email failed (non-blocking):', err.message);
+  }
+
+  await safeCreateNotification({
+    user: custId,
+    targetRole: 'customer',
+    type: status === 'Approved' ? 'booking_approved'
+        : status === 'Rejected' ? 'booking_rejected'
+        : status === 'Completed' ? 'booking_completed'
+        : 'system',
+    title,
+    message,
+    bookingId: booking._id,
+  });
+};
+
+const formatDateSafe = (d) => {
+  const date = d instanceof Date ? d : new Date(d);
+  return isNaN(date.getTime())
+    ? String(d)
+    : date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+};
+
+const parseBookingDates = (startDate, endDate) => {
+  const start = new Date(startDate);
+  const end = new Date(endDate);
+  if (isNaN(start.getTime()) || isNaN(end.getTime())) return null;
+  if (start >= end) return null;
+  return { start, end };
+};
+
+const calcDays = (start, end) =>
+  Math.max(1, Math.ceil((end - start) / (1000 * 60 * 60 * 24)));
+
+const isOwnerOrAdmin = (req, booking) => {
+  if (req.user.role === 'proprietor' || req.user.role === 'admin') return true;
+  const bookingCustomerId = booking.customerId?._id || booking.customerId;
+  const requestUserId = req.user._id || req.user.id;
+  return String(bookingCustomerId) === String(requestUserId);
+};
+
+/* ==================================================================
+   🔧 CHECK-IN SETTLEMENT COPY ENGINE
+   ================================================================== */
+const getCheckInStatusCopy = (booking, { lateFee, overdueDays, damage, netRefund, deposit, returnedEarly, onTime }) => {
+  const penaltyParts = [];
+  if (lateFee > 0) {
+    penaltyParts.push(`LKR ${lateFee.toLocaleString()} late fee (${overdueDays} day${overdueDays > 1 ? 's' : ''} overdue)`);
+  }
+  if (damage > 0) {
+    penaltyParts.push(`LKR ${damage.toLocaleString()} damage charges`);
+  }
+  const deductionText = penaltyParts.join(' + ');
+
+  if (lateFee > 0) {
+    const heading = damage > 0
+      ? 'Return Processed — Late Fee & Damage Charges'
+      : 'Return Received — Late Fee Applied';
+    const body = `Your booking ${booking.bookingId} was returned ${overdueDays} day${overdueDays > 1 ? 's' : ''} after the due date.`
+      + (damage > 0 ? ` Damage charges were also applied.` : '')
+      + ` Deductions: ${deductionText}. Net refund: LKR ${netRefund.toLocaleString()}.`;
+    return {
+      heading,
+      headingIcon: damage > 0 ? '⚠️' : '⏰',
+      body,
+      plainBody: `Your booking ${booking.bookingId} has been checked in.\n${body}\nDeductions: ${deductionText}.\nNet refund: LKR ${netRefund.toLocaleString()}.`,
+      notificationType: 'return_processed',
+      notificationTitle: `${heading} ${damage > 0 ? '⚠️' : '⏰'}`,
+      notificationMessage: `Your booking ${booking.bookingId} has been checked in. Deductions: ${deductionText}. Net refund: LKR ${netRefund.toLocaleString()}.`,
+      hasPenalty: true,
+      bannerText: 'Penalties applied — verify bill before refunding 💸',
+    };
+  }
+
+  if (damage > 0) {
+    const body = `Your booking ${booking.bookingId} was returned on time. However, damage charges of LKR ${damage.toLocaleString()}`
+      + `${booking.damageDescription ? ` (${booking.damageDescription})` : ''} were applied.`
+      + ` Net refund: LKR ${netRefund.toLocaleString()}.`;
+    return {
+      heading: 'Return Processed — Damage Charges Applied',
+      body,
+      plainBody: `Your booking ${booking.bookingId} has been checked in.\nReturned on time. Damage charges applied: LKR ${damage.toLocaleString()}.`
+        + `${booking.damageDescription ? `\nDamage noted: ${booking.damageDescription}.` : ''}\nNet refund: LKR ${netRefund.toLocaleString()}.`,
+      notificationType: 'return_processed',
+      notificationTitle: 'Return Processed — Damage Charges 🛠️',
+      notificationMessage: `Return on time — but LKR ${damage.toLocaleString()} damage charges were applied. Net refund: LKR ${netRefund.toLocaleString()}.`,
+      hasPenalty: true,
+      bannerText: 'Damage charges applied — verify bill before refunding 🛠️',
+    };
+  }
+
+  if (returnedEarly) {
+    const body = `Great! Your booking ${booking.bookingId} was returned BEFORE the due date — no late fees, no charges.`
+      + ` Your full deposit of LKR ${deposit.toLocaleString()} will be refunded. Thank you!`;
+    return {
+      heading: 'Returned Early — Full Refund',
+      body,
+      plainBody: `Your booking ${booking.bookingId} has been checked in.\nReturned before the due date — no penalties.\nFull deposit of LKR ${deposit.toLocaleString()} will be refunded.`,
+      notificationType: 'booking_completed',
+      notificationTitle: 'Returned Early — Full Refund 🎉',
+      notificationMessage: `Returned before the due date — no penalties. Full deposit of LKR ${deposit.toLocaleString()} will be refunded.`,
+      hasPenalty: false,
+      bannerText: null,
+    };
+  }
+
+  const body = `Your booking ${booking.bookingId} has been returned on time — no charges applied.`
+    + ` Your full deposit of LKR ${deposit.toLocaleString()} will be refunded. Thank you for choosing ${BUSINESS_NAME}!`;
+  return {
+    heading: 'Return Successful',
+    body,
+    plainBody: `Your booking ${booking.bookingId} has been returned on time.\nFull deposit of LKR ${deposit.toLocaleString()} will be refunded.\nThank you for choosing ${BUSINESS_NAME}.`,
+    notificationType: 'booking_completed',
+    notificationTitle: 'Return Successful ✅',
+    notificationMessage: `Your booking ${booking.bookingId} was returned on time. Full deposit of LKR ${deposit.toLocaleString()} will be refunded.`,
+    hasPenalty: false,
+    bannerText: null,
+  };
+};
+
+/* ==================================================================
+   🖨️ PRINT-FRIENDLY PDF CONTRACT (Minimal colors + Watermark)
+   ================================================================== */
+
+const drawWatermark = (doc) => {
+  const pageW = doc.page.width;
+  const pageH = doc.page.height;
+  const cx = pageW / 2;
+  const cy = pageH / 2;
+
+  doc.save();
+  doc.opacity(0.55);
+  doc.translate(cx, cy);
+  doc.rotate(-35, { origin: [0, 0] });
+
+  const wm = 'T.P. SOUND';
+  doc.font('Helvetica-Bold').fontSize(70).fillColor(BRAND.watermark);
+  doc.text(wm, -doc.widthOfString(wm) / 2, 0);
+
+  doc.font('Helvetica').fontSize(22).fillColor(BRAND.watermark);
+  const sub = 'RENTAL CONTRACT';
+  doc.text(sub, -doc.widthOfString(sub) / 2, 62);
+
+  doc.opacity(1);
+  doc.restore();
+};
+
+const drawHeader = (doc, booking) => {
+  const M = PAGE_MARGIN;
+  const W = CONTENT_W;
+
+  doc.save();
+  doc.rect(M, M, W, 3).fill(BRAND.accent);
+  doc.restore();
+
+  const logoPath = path.join(__dirname, '../assets/logo.png');
+  let logoDrawn = false;
+  try {
+    doc.image(logoPath, M, M + 14, { fit: [50, 50] });
+    logoDrawn = true;
+  } catch (err) {
+    console.warn('⚠️ Logo asset missing — header renders without logo:', err.message);
+  }
+
+  const textX = logoDrawn ? M + 62 : M;
+
+  doc.fontSize(16).font('Helvetica-Bold').fillColor(BRAND.ink)
+    .text('T.P. SOUND & MUSICAL GEAR RENTALS', textX, M + 20, { width: W - (textX - M) - 140 });
+
+  doc.fontSize(8.5).font('Helvetica').fillColor(BRAND.inkMuted)
+    .text(`${BUSINESS_LOCATION}   •   ${BUSINESS_PHONE}`, textX, M + 40);
+
+  doc.fontSize(8).font('Helvetica-Bold').fillColor(BRAND.accent)
+    .text('RENTAL AGREEMENT', M + W - 130, M + 6, { width: 130, align: 'right' });
+  doc.fontSize(7.5).font('Helvetica').fillColor(BRAND.inkMuted)
+    .text(`Issued: ${formatDateSafe(new Date())}`, M + W - 130, M + 20, { width: 130, align: 'right' });
+
+  const y1 = M + 74;
+  doc.moveTo(M, y1).lineTo(M + W, y1).lineWidth(1).strokeColor(BRAND.line).stroke();
+
+  doc.fontSize(9).font('Helvetica-Bold').fillColor(BRAND.inkMuted)
+    .text('BOOKING ID', M, y1 + 10);
+  doc.fontSize(11).font('Helvetica-Bold').fillColor(BRAND.accent)
+    .text(booking.bookingId || '—', M + 70, y1 + 9);
+
+  doc.fontSize(8.5).font('Helvetica').fillColor(BRAND.inkMuted)
+    .text('This document is a legally binding rental agreement.', M + W - 280, y1 + 10, {
+      width: 280, align: 'right',
+    });
+
+  return y1 + 34;
+};
+
+const drawSectionHeading = (doc, text, x, y) => {
+  doc.fontSize(10).font('Helvetica-Bold').fillColor(BRAND.ink).text(text.toUpperCase(), x, y);
+  const w = doc.widthOfString(text.toUpperCase());
+  doc.save();
+  doc.rect(x, y + 12, Math.min(w, 200), 2).fill(BRAND.accent);
+  doc.restore();
+  return y + 22;
+};
+
+const drawInfoCard = (doc, title, rows, x, y, w, h) => {
+  doc.save();
+  doc.roundedRect(x, y, w, h, 6).fill(BRAND.bgFill);
+  doc.roundedRect(x, y, w, h, 6).lineWidth(0.8).stroke(BRAND.line);
+  doc.restore();
+
+  doc.fontSize(8.5).font('Helvetica-Bold').fillColor(BRAND.accent)
+    .text(title.toUpperCase(), x + 12, y + 9);
+
+  let cy = y + 27;
+  rows.forEach(([label, value], idx) => {
+    doc.fontSize(8).font('Helvetica-Bold').fillColor(BRAND.inkMuted)
+      .text(label, x + 12, cy);
+    doc.fontSize(9).font('Helvetica').fillColor(BRAND.ink)
+      .text(value || 'N/A', x + 58, cy - 1, { width: w - 70 });
+    if (idx < rows.length - 1) {
+      doc.save();
+      doc.moveTo(x + 12, cy + 13).lineTo(x + w - 12, cy + 13)
+        .lineWidth(0.5).strokeColor(BRAND.lineLight).stroke();
+      doc.restore();
+    }
+    cy += 19;
+  });
+};
+
+// --- ✅ FIXED EQUIPMENT TABLE — uses resolveBookingMoney ---
+const drawEquipmentTable = (doc, booking, startY) => {
+  const M = PAGE_MARGIN;
+  const W = CONTENT_W;
+  const PAD = 12;
+
+  const cols = [
+    { label: 'DESCRIPTION', x: M + PAD,                        width: 185, align: 'left'  },
+    { label: 'CODE',        x: M + PAD + 185 + 10,             width: 70,  align: 'left'  },
+    { label: 'RATE/DAY',    x: M + PAD + 185 + 10 + 70 + 10,   width: 85,  align: 'right' },
+    { label: 'DAYS',        x: M + PAD + 185 + 10 + 70 + 10 + 85 + 10, width: 40, align: 'right' },
+    { label: 'AMOUNT',      x: M + W - PAD - 85,               width: 85,  align: 'right' },
+  ];
+  const headH = 22;
+  const rowH = 30;
+
+  doc.save();
+  doc.rect(M, startY, W, headH).fill(BRAND.bgFill);
+  doc.rect(M, startY, W, headH).lineWidth(0.8).stroke(BRAND.line);
+  doc.moveTo(M, startY + headH).lineTo(M + W, startY + headH).lineWidth(1).strokeColor(BRAND.ink).stroke();
+  doc.restore();
+
+  cols.forEach((c) => {
+    doc.fontSize(7.5).font('Helvetica-Bold').fillColor(BRAND.ink)
+      .text(c.label, c.x, startY + 8, { width: c.width, align: c.align === 'right' ? 'right' : 'left' });
+  });
+
+  const rowY = startY + headH;
+
+  // ✅ FIX: old fallback (totalFee - (securityDeposit || 5000)) produced
+  // wrong AMOUNT (e.g. 19,000) for bookings with missing financial fields.
+  const { days, rentalFee } = resolveBookingMoney(booking);
+
+  doc.save();
+  doc.rect(M, rowY, W, rowH).fill('#ffffff');
+  doc.moveTo(M, rowY + rowH).lineTo(M + W, rowY + rowH).lineWidth(0.8).strokeColor(BRAND.line).stroke();
+  doc.moveTo(M, rowY).lineTo(M, rowY + rowH).lineWidth(0.8).strokeColor(BRAND.line).stroke();
+  doc.moveTo(M + W, rowY).lineTo(M + W, rowY + rowH).lineWidth(0.8).strokeColor(BRAND.line).stroke();
+  doc.restore();
+
+  doc.fontSize(9).font('Helvetica-Bold').fillColor(BRAND.ink)
+    .text(booking.equipmentId?.name || 'N/A', cols[0].x, rowY + 9, { width: cols[0].width });
+  doc.fontSize(7.5).font('Helvetica').fillColor(BRAND.inkMuted)
+    .text(`Category: ${booking.equipmentId?.category || '—'}`, cols[0].x, rowY + 20, { width: cols[0].width });
+
+  doc.fontSize(9).font('Helvetica').fillColor(BRAND.ink)
+    .text(booking.equipmentId?.equipmentCode || 'N/A', cols[1].x, rowY + 11, { width: cols[1].width });
+
+  doc.fontSize(9).font('Helvetica').fillColor(BRAND.ink)
+    .text(`LKR ${(booking.equipmentId?.dailyRate || 0).toLocaleString()}`, cols[2].x, rowY + 11, { width: cols[2].width, align: 'right' });
+
+  doc.fontSize(9).font('Helvetica').fillColor(BRAND.ink)
+    .text(String(days), cols[3].x, rowY + 11, { width: cols[3].width, align: 'right' });
+
+  doc.fontSize(9.5).font('Helvetica-Bold').fillColor(BRAND.ink)
+    .text(`LKR ${rentalFee.toLocaleString()}`, cols[4].x, rowY + 11, { width: cols[4].width, align: 'right' });
+
+  return rowY + rowH + 8;
+};
+
+// --- ✅ FIXED SUMMARY CARD — uses resolveBookingMoney ---
+const drawSummaryCard = (doc, booking, startY) => {
+  const M = PAGE_MARGIN;
+  const W = CONTENT_W;
+  const cardW = 290;
+  const cardX = M + W - cardW;
+  const lineH = 17;
+  const padT = 12;
+  const cardH = padT + 20 + lineH * 2 + 10 + 28 + 12;
+
+  // ✅ FIX: one consistent resolution for rentalFee, deposit AND totalFee.
+  const { rentalFee, deposit, totalFee } = resolveBookingMoney(booking);
+
+  doc.save();
+  doc.roundedRect(cardX, startY, cardW, cardH, 6).fill(BRAND.bgFill);
+  doc.roundedRect(cardX, startY, cardW, cardH, 6).lineWidth(0.8).stroke(BRAND.line);
+  doc.restore();
+
+  let y = startY + padT;
+
+  doc.fontSize(8.5).font('Helvetica').fillColor(BRAND.inkMuted)
+    .text('Total Rental Fee', cardX + 14, y);
+  doc.fontSize(9).font('Helvetica-Bold').fillColor(BRAND.ink)
+    .text(`LKR ${rentalFee.toLocaleString()}`, cardX + 14, y, { width: cardW - 28, align: 'right' });
+  y += lineH;
+
+  doc.fontSize(8.5).font('Helvetica').fillColor(BRAND.inkMuted)
+    .text('Refundable Security Deposit', cardX + 14, y);
+  doc.fontSize(9).font('Helvetica-Bold').fillColor(BRAND.ink)
+    .text(`LKR ${deposit.toLocaleString()}`, cardX + 14, y, { width: cardW - 28, align: 'right' });
+  y += lineH + 8;
+
+  doc.save();
+  doc.moveTo(cardX + 14, y).lineTo(cardX + cardW - 14, y).lineWidth(0.8).strokeColor(BRAND.ink).stroke();
+  doc.restore();
+
+  y += 8;
+  doc.fontSize(9.5).font('Helvetica-Bold').fillColor(BRAND.ink)
+    .text('TOTAL ADVANCE PAYABLE', cardX + 14, y);
+  doc.fontSize(11).font('Helvetica-Bold').fillColor(BRAND.ink)
+    .text(`LKR ${totalFee.toLocaleString()}`, cardX + 14, y - 1, { width: cardW - 28, align: 'right' });
+
+  return startY + cardH;
+};
+
+const drawTerms = (doc, startY) => {
+  const M = PAGE_MARGIN;
+  const textW = CONTENT_W - 16;
+  let y = drawSectionHeading(doc, 'Terms & Conditions', M, startY);
+
+  const terms = [
+    'The equipment must be returned on or before the agreed end date stated in this agreement.',
+    'Late returns are subject to a penalty calculated at the daily rental rate per overdue day.',
+    'The customer is liable for any damage, loss, or missing components of the rented equipment.',
+    'The security deposit will be refunded after deducting any applicable penalties or damage charges.',
+    'This agreement is governed by the rental policies of T.P. Sound & Musical Gear Rentals.',
+  ];
+
+  terms.forEach((t, i) => {
+    const numY = y + i * 16;
+    doc.fontSize(8).font('Helvetica-Bold').fillColor(BRAND.accent)
+      .text(`${i + 1}.`, M, numY);
+    doc.fontSize(8.5).font('Helvetica').fillColor(BRAND.inkMuted)
+      .text(t, M + 16, numY, { width: textW });
+  });
+
+  return y + terms.length * 16;
+};
+
+const drawSignatures = (doc, startY) => {
+  const M = PAGE_MARGIN;
+  const W = CONTENT_W;
+  const y = Math.max(startY + 30, 680);
+
+  doc.save();
+  doc.moveTo(M, y).lineTo(M + 200, y).lineWidth(1).strokeColor(BRAND.ink).stroke();
+  doc.restore();
+  doc.fontSize(8.5).font('Helvetica-Bold').fillColor(BRAND.ink)
+    .text('PROPRIETOR SIGNATURE', M, y + 6);
+  doc.fontSize(7.5).font('Helvetica').fillColor(BRAND.inkMuted)
+    .text(BUSINESS_NAME_SHORT, M, y + 17);
+
+  const x2 = M + W - 200;
+  doc.save();
+  doc.moveTo(x2, y).lineTo(x2 + 200, y).lineWidth(1).strokeColor(BRAND.ink).stroke();
+  doc.restore();
+  doc.fontSize(8.5).font('Helvetica-Bold').fillColor(BRAND.ink)
+    .text('CUSTOMER SIGNATURE', x2, y + 6);
+  doc.fontSize(7.5).font('Helvetica').fillColor(BRAND.inkMuted)
+    .text('Name / NIC verification required', x2, y + 17);
+};
+
+const drawFooter = (doc, booking) => {
+  const M = PAGE_MARGIN;
+  const W = CONTENT_W;
+  const y = doc.page.height - 55;
+
+  doc.moveTo(M, y - 10).lineTo(M + W, y - 10).lineWidth(1).strokeColor(BRAND.line).stroke();
+
+  doc.fontSize(7.5).font('Helvetica').fillColor(BRAND.inkMuted)
+    .text(`Questions? Contact us at ${BUSINESS_PHONE}  •  ${booking.bookingId}`, M, y, { width: W, align: 'center' });
+};
+
+// ============================================
+// 0. CHECK AVAILABILITY
 // ============================================
 const checkAvailability = async (req, res) => {
   try {
@@ -74,29 +571,17 @@ const checkAvailability = async (req, res) => {
       });
     }
 
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-
-    if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+    const dates = parseBookingDates(startDate, endDate);
+    if (!dates) {
       return res.status(400).json({
         available: false,
-        message: 'Invalid date format',
-      });
-    }
-
-    if (start >= end) {
-      return res.status(400).json({
-        available: false,
-        message: 'End date must be after Start date',
+        message: 'Invalid date range (check format / start < end)',
       });
     }
 
     const equipment = await Equipment.findById(equipmentId);
     if (!equipment) {
-      return res.status(404).json({
-        available: false,
-        message: 'Equipment not found',
-      });
+      return res.status(404).json({ available: false, message: 'Equipment not found' });
     }
 
     if (equipment.status === 'Under Maintenance') {
@@ -106,13 +591,15 @@ const checkAvailability = async (req, res) => {
       });
     }
 
-    const conflictingBooking = await Booking.findOne(buildOverlapQuery(equipmentId, start, end));
+    const conflict = await Booking.findOne(
+      buildOverlapQuery(equipmentId, dates.start, dates.end)
+    );
 
-    if (conflictingBooking) {
+    if (conflict) {
       return res.status(200).json({
         available: false,
         message: 'This equipment is already booked for the selected dates.',
-        conflict: conflictingBooking.bookingId,
+        conflict: conflict.bookingId,
       });
     }
 
@@ -129,11 +616,23 @@ const checkAvailability = async (req, res) => {
 // ============================================
 // 1. CREATE BOOKING
 // ============================================
+const createBookingWithIdSafe = async (payload, maxRetries = 3) => {
+  for (let i = 0; i < maxRetries; i++) {
+    try {
+      const bookingId = await generateUniqueBookingId();
+      return await Booking.create({ ...payload, bookingId });
+    } catch (err) {
+      if (err.code === 11000 && err.message?.includes('bookingId')) continue;
+      throw err;
+    }
+  }
+  throw new Error('Could not generate a unique Booking ID. Please try again.');
+};
+
 const createBooking = async (req, res) => {
   try {
     const { customerId, equipmentId, startDate, endDate } = req.body;
 
-    // 1️⃣ Required fields
     if (!startDate || !endDate) {
       return res.status(400).json({ message: 'Start date and End date are required' });
     }
@@ -141,25 +640,6 @@ const createBooking = async (req, res) => {
       return res.status(400).json({ message: 'Customer ID and Equipment ID are required' });
     }
 
-    // 2️⃣ Date format + order
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-
-    if (isNaN(start.getTime()) || isNaN(end.getTime())) {
-      return res.status(400).json({ message: 'Invalid date format' });
-    }
-    if (start >= end) {
-      return res.status(400).json({ message: 'End date must be after Start date' });
-    }
-
-    // අතීත දිනයකට booking කරන්න බෑ
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    if (start < today) {
-      return res.status(400).json({ message: 'Start date cannot be a past date' });
-    }
-
-    // 3️⃣ ID formats
     if (!mongoose.Types.ObjectId.isValid(equipmentId)) {
       return res.status(400).json({ message: 'Invalid Equipment ID format' });
     }
@@ -167,57 +647,90 @@ const createBooking = async (req, res) => {
       return res.status(400).json({ message: 'Invalid Customer ID format' });
     }
 
-    // 4️⃣ Records exist ද බලනවා
+    const dates = parseBookingDates(startDate, endDate);
+    if (!dates) {
+      return res.status(400).json({
+        message: isNaN(new Date(startDate).getTime()) || isNaN(new Date(endDate).getTime())
+          ? 'Invalid date format'
+          : 'End date must be after Start date',
+      });
+    }
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    if (dates.start < today) {
+      return res.status(400).json({ message: 'Start date cannot be a past date' });
+    }
+
     const [equipment, customer] = await Promise.all([
       Equipment.findById(equipmentId),
       User.findById(customerId),
     ]);
 
-    if (!equipment) {
-      return res.status(404).json({ message: 'Equipment not found' });
-    }
-    if (!customer) {
-      return res.status(404).json({ message: 'Customer not found' });
-    }
+    if (!equipment) return res.status(404).json({ message: 'Equipment not found' });
+    if (!customer) return res.status(404).json({ message: 'Customer not found' });
     if (equipment.status === 'Under Maintenance') {
-      return res.status(400).json({ message: 'This equipment is under maintenance and cannot be booked' });
-    }
-
-    // 5️⃣ Double-booking prevention
-    const conflictingBooking = await Booking.findOne(buildOverlapQuery(equipmentId, start, end));
-    if (conflictingBooking) {
       return res.status(400).json({
-        message: 'Equipment is already booked for these dates!',
-        conflict: conflictingBooking.bookingId,
+        message: 'This equipment is under maintenance and cannot be booked',
       });
     }
 
-    // 6️⃣ Fee calculation
-    // 🔄 FIX: Fee eka wadinna "days" gana eka lassanata —
-    // Math.ceil(diff)+1 weda full 24h block eka walin gannaawa,
-    // partial days walata round up wenna (0.5 day = 1 day rate)
-    const diffMs = end - start;
-    const days = Math.max(1, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+    const conflict = await Booking.findOne(
+      buildOverlapQuery(equipmentId, dates.start, dates.end)
+    );
+    if (conflict) {
+      return res.status(400).json({
+        message: 'Equipment is already booked for these dates!',
+        conflict: conflict.bookingId,
+      });
+    }
+
+    const days = calcDays(dates.start, dates.end);
     const rentalFee = equipment.dailyRate * days;
     const deposit = equipment.securityDeposit || 5000;
-
-    // 🔑 FIX: totalFee eka rentalFee + deposit eka "advance payable" widiyata
-    // danne. Ee nisa PDF eke "Total Advance" ekata deposit eka AAYETH
-    // ekathu karanne na (kalin double-count wela thibba bug ekak).
     const totalFee = rentalFee + deposit;
 
-    const bookingId = await generateUniqueBookingId();
-
-    const booking = await Booking.create({
-      bookingId,
+    const booking = await createBookingWithIdSafe({
       customerId,
       equipmentId,
-      startDate: start,
-      endDate: end,
-      totalFee,
-      rentalFee, // 🆕 breakdown eka save karanawa (model eke field ekak nam)
+      startDate: dates.start,
+      endDate: dates.end,
+      rentalFee,
       securityDeposit: deposit,
+      totalFee,
     });
+
+    const customerName = customer.name || 'A customer';
+
+    await safeCreateNotification({
+      user: customer._id,
+      targetRole: 'customer',
+      type: 'booking_submitted',
+      title: 'Booking Request Submitted 📝',
+      message: `Your booking ${booking.bookingId} has been received and is pending approval. We'll notify you once it's reviewed.`,
+      bookingId: booking._id,
+    });
+
+    await Promise.all([
+      notifyAdmin({
+        type: 'booking_submitted',
+        title: 'New Booking Request 🛎️',
+        message: `${customerName} requested "${equipment.name}" (${booking.bookingId}) for ${startDate} → ${endDate}. LKR ${totalFee.toLocaleString()} advance payable. Approve/Reject from the dashboard.`,
+        bookingId: booking._id,
+      }),
+      emailProprietor('booking_submitted', {
+        businessName: BUSINESS_NAME_SHORT,
+        customerName,
+        customerPhone: customer.phone || '',
+        equipmentName: equipment.name,
+        bookingId: booking.bookingId,
+        startDate: formatDateSafe(dates.start),
+        endDate: formatDateSafe(dates.end),
+        totalFee,
+        bannerText: 'Action Required: Approve or Reject this request',
+        website: BUSINESS_WEBSITE,
+      }),
+    ]);
 
     res.status(201).json(booking);
   } catch (error) {
@@ -227,14 +740,18 @@ const createBooking = async (req, res) => {
 };
 
 // ============================================
-// 2. GET ALL BOOKINGS
+// 2. GET ALL BOOKINGS (Admin)
 // ============================================
 const getBookings = async (req, res) => {
   try {
     const bookings = await Booking.find({})
-      .sort({ createdAt: -1 }) // 🆕 aluth tika mulin
-      .populate('customerId', 'name email phone')
-      .populate('equipmentId', 'name dailyRate category');
+      .sort({ createdAt: -1 })
+      // ✅ FIX: 'nic' was missing from this populate select — that's why the
+      // Admin Bookings details modal showed NIC as "N/A" while the PDF
+      // (which does a FULL populate of customerId) showed it correctly.
+      .populate('customerId', 'name email phone nic')
+      // populate securityDeposit too, so money fallbacks have real data
+      .populate('equipmentId', 'name dailyRate category securityDeposit');
     res.status(200).json(bookings);
   } catch (error) {
     console.error(error);
@@ -243,11 +760,11 @@ const getBookings = async (req, res) => {
 };
 
 // ============================================
-// 3. UPDATE BOOKING STATUS (Approve/Reject/etc.)
+// 3. UPDATE BOOKING STATUS
 // ============================================
 const updateBookingStatus = async (req, res) => {
   try {
-    const { status } = req.body;
+    const { status, reason } = req.body;
 
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ message: 'Invalid Booking ID format' });
@@ -258,19 +775,19 @@ const updateBookingStatus = async (req, res) => {
       return res.status(400).json({ message: 'Invalid status value' });
     }
 
-    const booking = await Booking.findById(req.params.id);
-    if (!booking) {
-      return res.status(404).json({ message: 'Booking not found' });
-    }
+    const booking = await Booking.findById(req.params.id)
+      .populate('customerId', 'name phone')
+      .populate('equipmentId', 'name');
 
-    // 🔑 FIX: Status transition validation — inconsistent states
-    // walata yanna bari karanawa
+    if (!booking) return res.status(404).json({ message: 'Booking not found' });
+
     const allowedTransitions = {
       Pending: ['Approved', 'Rejected'],
-      Approved: ['Active', 'Rejected'], // Approved eken check-out (Active) wenawa
-      Active: ['Completed'],            // check-in eken witharak Completed wenne
-      Rejected: [],                     // Rejected eka dead-end
-      Completed: [],                    // Completed eka dead-end
+      Approved: ['Active', 'Rejected'],
+      Active: ['Completed'],
+      Rejected: [],
+      Completed: [],
+      Cancelled: [],
     };
 
     if (!allowedTransitions[booking.status]?.includes(status)) {
@@ -279,12 +796,10 @@ const updateBookingStatus = async (req, res) => {
       });
     }
 
-    // Pending eken check-out eketama kalin Approved booking ekak conflict
-    // karaddi anith booking ekak overlap wena bawa aayeth check karanawa
     if (status === 'Approved' && booking.status === 'Pending') {
       const conflict = await Booking.findOne({
         _id: { $ne: booking._id },
-        equipmentId: booking.equipmentId,
+        equipmentId: booking.equipmentId?._id || booking.equipmentId,
         status: { $in: ['Approved', 'Active'] },
         startDate: { $lte: booking.endDate },
         endDate: { $gte: booking.startDate },
@@ -298,16 +813,56 @@ const updateBookingStatus = async (req, res) => {
     }
 
     booking.status = status;
+    if (status === 'Rejected' && reason) booking.rejectionReason = reason;
     await booking.save();
 
-    // 🔄 FIX: Approved karaddi RE aluthen nemei — equipment eka "Rented"
-    // wenne Customer gewala aragena giyama (Active / check-out). Approved
-    // widiyata reservation eka witharak.
+    const eqId = booking.equipmentId?._id || booking.equipmentId;
+
     if (status === 'Active') {
-      await Equipment.findByIdAndUpdate(booking.equipmentId, { status: 'Rented' });
+      await Equipment.findByIdAndUpdate(eqId, { status: 'Rented' });
     }
     if (status === 'Completed') {
-      await Equipment.findByIdAndUpdate(booking.equipmentId, { status: 'Available' });
+      await Equipment.findByIdAndUpdate(eqId, { status: 'Available' });
+    }
+
+    if (status === 'Approved') {
+      await notifyCustomerStatus(booking, 'Approved', {
+        title: 'Booking Approved! 🎉',
+        message: `Great news! Your booking ${booking.bookingId} (${booking.equipmentId?.name || 'equipment'}) has been approved. Please visit our shop to collect your gear.`,
+        extra: { hasPenalty: false },
+      });
+    } else if (status === 'Rejected') {
+      await notifyCustomerStatus(booking, 'Rejected', {
+        title: 'Booking Rejected',
+        message: `Unfortunately, your booking ${booking.bookingId} was rejected.${reason ? ` Reason: ${reason}.` : ''} Please contact us for more details.`,
+        extra: { reason, hasPenalty: false },
+      });
+    } else if (status === 'Active') {
+      await notifyCustomerStatus(booking, 'Active', {
+        title: 'Gear Checked Out 🎸',
+        message: `Your rental ${booking.bookingId} is now active. Enjoy the gear and return it on time!`,
+        extra: { hasPenalty: false },
+      });
+    } else if (status === 'Completed') {
+      await notifyCustomerStatus(booking, 'Completed', {
+        title: 'Rental Completed ✅',
+        message: `Your rental ${booking.bookingId} has been completed. Thank you for choosing ${BUSINESS_NAME}!`,
+        extra: { hasPenalty: false },
+      });
+      await emailProprietor('return_processed', {
+        businessName: BUSINESS_NAME_SHORT,
+        adminCaption: 'Status manually marked as Completed (no penalty calculation was run).',
+        customerName: booking.customerId?.name || 'Customer',
+        customerPhone: booking.customerId?.phone || '',
+        equipmentName: booking.equipmentId?.name || 'Equipment',
+        bookingId: booking.bookingId,
+        settlementLines: [],
+        hasPenalty: false,
+        bannerText: null,
+        netRefund: null,
+        fullDeposit: null,
+        website: BUSINESS_WEBSITE,
+      });
     }
 
     res.status(200).json(booking);
@@ -318,129 +873,86 @@ const updateBookingStatus = async (req, res) => {
 };
 
 // ============================================
-// 4. GENERATE PDF CONTRACT
+// 4. GENERATE PDF CONTRACT — PRINT-FRIENDLY + WATERMARK
 // ============================================
 const generatePdfContract = async (req, res) => {
-  let docStarted = false; // 🔑 FIX: pipe eka start unada kiyala track karanawa
+  let docStarted = false;
 
   try {
     const booking = await Booking.findById(req.params.id)
       .populate('customerId')
       .populate('equipmentId');
 
-    if (!booking) {
-      return res.status(404).json({ message: 'Booking not found' });
+    if (!booking) return res.status(404).json({ message: 'Booking not found' });
+
+    if (!isOwnerOrAdmin(req, booking)) {
+      return res.status(403).json({
+        message: 'You can only download contracts for your own bookings.',
+      });
     }
 
-    const doc = new PDFDocument({ margin: 50, size: 'A4' });
+    const doc = new PDFDocument({ margin: PAGE_MARGIN, size: 'A4' });
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename=Contract-${encodeURIComponent(booking.bookingId)}.pdf`);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename=Contract-${encodeURIComponent(booking.bookingId)}.pdf`
+    );
     doc.pipe(res);
     docStarted = true;
 
-    // ---- Header ----
-    try {
-      doc.image(path.join(__dirname, '../assets/logo.png'), 50, 45, { width: 70 });
-    } catch (err) {
-      console.log('Logo not found, skipping...');
-    }
+    drawWatermark(doc);
 
-    doc.fontSize(22).font('Helvetica-Bold').fillColor('#0f172a').text('T.P. SOUND & MUSICAL GEAR', 140, 50);
-    doc.fontSize(12).font('Helvetica').fillColor('#64748b').text('Kuruwita, Sri Lanka | Contact: 071-XXXXXXX', 140, 75);
+    const cursor = drawHeader(doc, booking);
 
-    doc.moveTo(50, 120).lineTo(550, 120).lineWidth(2).strokeColor('#43B062').stroke();
+    doc.fontSize(18).font('Helvetica-Bold').fillColor(BRAND.ink)
+      .text('EQUIPMENT RENTAL AGREEMENT', PAGE_MARGIN, cursor, { width: CONTENT_W, align: 'center' });
+    doc.fontSize(8).font('Helvetica').fillColor(BRAND.inkMuted)
+      .text('— OFFICIAL CONTRACT DOCUMENT —', PAGE_MARGIN, cursor + 21, { width: CONTENT_W, align: 'center' });
 
-    doc.fontSize(16).font('Helvetica-Bold').fillColor('#000000').text('EQUIPMENT RENTAL AGREEMENT', 50, 150, { align: 'center', underline: true });
-    doc.moveDown(2);
+    const cardsY = cursor + 46;
+    const outerW = CONTENT_W - 20;
+    const cardW = outerW / 2;
 
-    // ---- Customer + Rental Details ----
-    const detailsY = 200;
+    drawInfoCard(doc, 'Customer Details', [
+      ['Name', booking.customerId?.name],
+      ['NIC', booking.customerId?.nic],
+      ['Phone', booking.customerId?.phone],
+    ], PAGE_MARGIN, cardsY, cardW, 90);
 
-    doc.fontSize(12).font('Helvetica-Bold').fillColor('#0f172a').text('Customer Details:', 50, detailsY);
-    doc.fontSize(10).font('Helvetica').fillColor('#333333');
-    doc.text(`Name : ${booking.customerId?.name || 'N/A'}`, 50, detailsY + 20);
-    doc.text(`NIC : ${booking.customerId?.nic || 'N/A'}`, 50, detailsY + 35);
-    doc.text(`Phone : ${booking.customerId?.phone || 'N/A'}`, 50, detailsY + 50);
+    drawInfoCard(doc, 'Rental Details', [
+      ['Booking ID', booking.bookingId],
+      ['Start Date', formatDateSafe(booking.startDate)],
+      ['End Date', formatDateSafe(booking.endDate)],
+    ], PAGE_MARGIN + cardW + 20, cardsY, cardW, 90);
 
-    doc.fontSize(12).font('Helvetica-Bold').fillColor('#0f172a').text('Rental Details:', 350, detailsY);
-    doc.fontSize(10).font('Helvetica').fillColor('#333333');
-    doc.text(`Booking ID : ${booking.bookingId}`, 350, detailsY + 20);
-    doc.text(`Start Date : ${new Date(booking.startDate).toLocaleDateString()}`, 350, detailsY + 35);
-    doc.text(`End Date : ${new Date(booking.endDate).toLocaleDateString()}`, 350, detailsY + 50);
+    const tableY = cardsY + 110;
+    const afterTable = drawEquipmentTable(doc, booking, tableY);
 
-    doc.moveDown(4);
+    drawSummaryCard(doc, booking, afterTable + 8);
 
-    // ---- Equipment Table ----
-    const tableTop = 300;
-    doc.rect(50, tableTop, 500, 25).fill('#f1f5f9');
+    const termsY = afterTable + 150;
+    const afterTerms = drawTerms(doc, termsY);
 
-    doc.fontSize(10).font('Helvetica-Bold').fillColor('#0f172a');
-    doc.text('Equipment', 60, tableTop + 8);
-    doc.text('Code', 250, tableTop + 8);
-    doc.text('Daily Rate', 350, tableTop + 8);
-    doc.text('Total Fee', 450, tableTop + 8);
-
-    const rentalFee = booking.rentalFee ?? (booking.totalFee - (booking.securityDeposit || 5000));
-    const deposit = booking.securityDeposit || 5000;
-
-    doc.fontSize(10).font('Helvetica').fillColor('#333333');
-    doc.text(booking.equipmentId?.name || 'N/A', 60, tableTop + 35, { width: 180 });
-    doc.text(booking.equipmentId?.equipmentCode || 'N/A', 250, tableTop + 35);
-    doc.text(`LKR ${booking.equipmentId?.dailyRate || 0}`, 350, tableTop + 35);
-    doc.text(`LKR ${rentalFee.toLocaleString()}`, 450, tableTop + 35);
-
-    doc.moveTo(50, tableTop + 60).lineTo(550, tableTop + 60).lineWidth(1).strokeColor('#cbd5e1').stroke();
-
-    // ---- Financial Summary ----
-    // 🔑 FIX: kalin "Total Advance = totalFee + deposit" kiyala deposit eka
-    // DOPA WELA thibba. totalFee eka rentalFee + deposit eka thawamai,
-    // e nisa rent + deposit + advance witharak pennanawa.
-    const summaryY = tableTop + 80;
-    doc.rect(300, summaryY, 250, 80).lineWidth(1).strokeColor('#43B062').stroke();
-
-    doc.fontSize(10).font('Helvetica-Bold').fillColor('#0f172a');
-
-    doc.text('Total Rental Fee :', 310, summaryY + 15);
-    doc.text(`LKR ${rentalFee.toLocaleString()}`, 450, summaryY + 15, { align: 'right', width: 90 });
-
-    doc.text('Security Deposit :', 310, summaryY + 35);
-    doc.text(`LKR ${deposit.toLocaleString()}`, 450, summaryY + 35, { align: 'right', width: 90 });
-
-    doc.text('Total Advance Payable :', 310, summaryY + 55);
-    doc.text(`LKR ${booking.totalFee.toLocaleString()}`, 450, summaryY + 55, { align: 'right', width: 90 });
-
-    // ---- Terms ----
-    const termsY = summaryY + 120;
-    doc.fontSize(11).font('Helvetica-Bold').fillColor('#0f172a').text('Terms & Conditions:', 50, termsY);
-
-    doc.fontSize(9).font('Helvetica').fillColor('#64748b');
-    doc.text('1. The equipment must be returned on or before the agreed end date.', 50, termsY + 20);
-    doc.text('2. Late returns will be subject to a penalty based on the daily rate.', 50, termsY + 35);
-    doc.text('3. The customer is liable for any damage or loss of the equipment.', 50, termsY + 50);
-    doc.text('4. The security deposit will be refunded after deducting any penalties.', 50, termsY + 65);
-
-    // ---- Signatures ----
-    const signY = 650;
-    doc.moveTo(50, signY).lineTo(200, signY).lineWidth(1).strokeColor('#000000').stroke();
-    doc.moveTo(350, signY).lineTo(500, signY).stroke();
-
-    doc.fontSize(10).font('Helvetica').fillColor('#000000');
-    doc.text('Proprietor Signature', 50, signY + 10);
-    doc.text('Customer Signature', 350, signY + 10);
+    drawSignatures(doc, afterTerms);
+    drawFooter(doc, booking);
 
     doc.end();
+
+    await safeCreateNotification({
+      user: booking.customerId?._id || booking.customerId,
+      targetRole: 'customer',
+      type: 'contract_generated',
+      title: 'Contract Generated 📄',
+      message: `Rental contract for your booking ${booking.bookingId} is ready. You can view it from My Bookings.`,
+      bookingId: booking._id,
+    });
   } catch (error) {
     console.error(error);
-
-    // 🔑 FIX: pipe ekata kalin error ekak awoth witharak JSON error response
-    // ekak yawnna puluwan. Pipe unata passe headers yawala iwara nisa
-    // connection eka destroy karanna witharai karanna puluwan.
     if (!docStarted) {
-      res.status(500).json({ message: 'Error generating PDF' });
-    } else {
-      res.end(); // broken response eka close karanawa
+      return res.status(500).json({ message: 'Error generating PDF' });
     }
+    if (!res.writableEnded) res.end();
   }
 };
 
@@ -456,13 +968,12 @@ const checkInBooking = async (req, res) => {
       return res.status(400).json({ message: 'Invalid Booking ID format' });
     }
 
-    const booking = await Booking.findById(bookingId).populate('equipmentId');
-    if (!booking) {
-      return res.status(404).json({ message: 'Booking not found' });
-    }
+    const booking = await Booking.findById(bookingId)
+      .populate('equipmentId')
+      .populate('customerId', 'name phone email');
 
-    // 🔑 FIX: Active bookings witharak check-in karanna puluwan —
-    // Pending/Approved/Completed walata check-in block
+    if (!booking) return res.status(404).json({ message: 'Booking not found' });
+
     if (booking.status !== 'Active') {
       return res.status(400).json({
         message: `Only Active rentals can be checked in. This booking is '${booking.status}'.`,
@@ -470,33 +981,148 @@ const checkInBooking = async (req, res) => {
     }
 
     const endDate = new Date(booking.endDate);
+    endDate.setHours(23, 59, 59, 999);
     const actualReturnDate = new Date();
-
     const timeDiff = actualReturnDate.getTime() - endDate.getTime();
-    // 🔄 FIX: overdue calculation — partial day ekakath round UP wenna
-    // (kaleta 5h late unath 1 day rate eka wenawa — client eka yawu rate rules)
     const overdueDays = timeDiff > 0 ? Math.ceil(timeDiff / (1000 * 3600 * 24)) : 0;
+    const returnedEarly = actualReturnDate < new Date(booking.endDate);
+    const onTime = !returnedEarly && overdueDays === 0;
+
+    // ✅ FIX: consistent money resolution — the same helper used on the PDF,
+    // so the refund base deposit matches what the customer actually paid
+    // (e.g. 15,000) instead of silently falling back to 5,000.
+    const { deposit } = resolveBookingMoney(booking);
 
     const dailyRate = booking.equipmentId?.dailyRate || 0;
     const lateFee = overdueDays * dailyRate;
-
-    const deposit = booking.securityDeposit || 5000;
     const damage = Math.max(0, Number(damageCharges) || 0);
-
-    // 🔑 FIX: netRefund eka negative wenna epa — deposit eka 0ata limit
-    // (extra fee claim karanna one nam damageCharges eke danna puluwan)
     const netRefund = Math.max(0, deposit - lateFee - damage);
 
+    const hasPenalty = lateFee > 0 || damage > 0;
+
     booking.actualReturnDate = actualReturnDate;
-    booking.overdueDays = overdueDays; // 🆕 report ekata save
+    booking.overdueDays = overdueDays;
     booking.lateFee = lateFee;
     booking.damageCharges = damage;
-    booking.damageDescription = damageDescription || ''; // 🆕
+    booking.damageDescription = damageDescription || '';
     booking.netRefund = netRefund;
     booking.status = 'Completed';
     await booking.save();
 
     await Equipment.findByIdAndUpdate(booking.equipmentId._id, { status: 'Available' });
+
+    const copy = getCheckInStatusCopy(booking, {
+      lateFee, overdueDays, damage, netRefund, deposit, returnedEarly, onTime,
+    });
+    const customerId = booking.customerId?._id || booking.customerId;
+
+    // 1️⃣ 📧 CUSTOMER EMAIL
+    try {
+      if (await shouldSendCustomerEmail(customerId)) {
+        const user = await User.findById(customerId).select('email name');
+        if (user?.email) {
+          await sendBookingStatusEmail(
+            user.email,
+            user.name || 'Customer',
+            'Completed',
+            booking.bookingId,
+            booking.equipmentId?.name || 'your equipment',
+            {
+              heading: copy.heading,
+              reason: copy.plainBody,
+              bannerText: copy.bannerText,
+              hasPenalty,
+              businessName: BUSINESS_NAME_SHORT,
+              website: BUSINESS_WEBSITE,
+            }
+          );
+          console.log(`📧 Check-In email sent → ${copy.heading} | ${booking.bookingId}`);
+        } else {
+          console.warn(`⚠️ Check-In email skipped — no email for booking ${booking.bookingId}`);
+        }
+      } else {
+        console.log(`🔕 Check-In email skipped (Email Alerts off) → ${booking.bookingId}`);
+      }
+    } catch (err) {
+      console.error('⚠️ Check-In email failed (non-blocking):', err.message);
+    }
+
+    // 2️⃣ 🔔 IN-APP NOTIFICATION (customer)
+    await safeCreateNotification({
+      user: customerId,
+      targetRole: 'customer',
+      type: copy.notificationType,
+      title: copy.notificationTitle,
+      message: copy.notificationMessage,
+      bookingId: booking._id,
+    });
+
+    // 3️⃣ 👑 ADMIN: in-app + 📧 alert
+    const settlementLines = [];
+    if (lateFee > 0) {
+      settlementLines.push({
+        label: 'Late Fee',
+        value: `LKR ${lateFee.toLocaleString()} (${overdueDays}d overdue)`,
+        accent: true,
+      });
+    }
+    if (damage > 0) {
+      settlementLines.push({
+        label: 'Damage Charges',
+        value: `LKR ${damage.toLocaleString()}${booking.damageDescription ? ` — ${booking.damageDescription}` : ''}`,
+        accent: true,
+      });
+    }
+    if (netRefund > 0) {
+      settlementLines.push({
+        label: 'Net Refund',
+        value: `LKR ${netRefund.toLocaleString()}`,
+        accent: false,
+      });
+    }
+
+    let adminInAppTitle;
+    let adminCaption;
+    if (lateFee > 0) {
+      adminInAppTitle = damage > 0 ? 'Late Return + Damage ⚠️' : 'Late Return ⏰';
+      adminCaption = `Staff confirmed return processed with deductions. Confirm the settlement amount at the shop.`;
+    } else if (damage > 0) {
+      adminInAppTitle = 'Return Processed — Damage Charges 🛠️';
+      adminCaption = `Return was processed on time but damage charges were applied. Confirm the settlement amount at the shop.`;
+    } else if (returnedEarly) {
+      adminInAppTitle = 'Returned Early 🎉';
+      adminCaption = `Great! Customer returned EARLY and no charges applied. Full deposit to be refunded.`;
+    } else {
+      adminInAppTitle = 'Gear Returned On Time ✅';
+      adminCaption = `Smooth return — no charges. Full deposit to be refunded at the shop.`;
+    }
+
+    await Promise.all([
+      notifyAdmin({
+        type: 'return_processed',
+        title: adminInAppTitle,
+        message: `${booking.equipmentId?.name || 'Equipment'} returned for ${booking.bookingId}. ` +
+          (hasPenalty
+            ? `Deductions applied. Net refund: LKR ${netRefund.toLocaleString()}.`
+            : `No penalties. Full deposit LKR ${deposit.toLocaleString()} to be refunded.`),
+        bookingId: booking._id,
+      }),
+      emailProprietor('return_processed', {
+        businessName: BUSINESS_NAME_SHORT,
+        adminCaption,
+        customerName: booking.customerId?.name || 'Customer',
+        customerPhone: booking.customerId?.phone || '',
+        equipmentName: booking.equipmentId?.name || 'Equipment',
+        bookingId: booking.bookingId,
+        settlementLines,
+        hasPenalty,
+        bannerText: hasPenalty ? copy.bannerText : null,
+        netRefund,
+        fullDeposit: !hasPenalty ? deposit : null,
+        deposit,
+        website: BUSINESS_WEBSITE,
+      }),
+    ]);
 
     res.status(200).json({
       message: 'Check-In successful',
@@ -507,6 +1133,9 @@ const checkInBooking = async (req, res) => {
         damage,
         netRefund,
         status: booking.status,
+        returnedEarly,
+        onTime,
+        hasPenalty,
       },
     });
   } catch (error) {
@@ -516,19 +1145,24 @@ const checkInBooking = async (req, res) => {
 };
 
 // ============================================
-// 6. TRACK BOOKING (GET BY CUSTOM BOOKING ID)
+// 6. TRACK BOOKING
 // ============================================
 const trackBooking = async (req, res) => {
   try {
-    let searchId = req.params.bookingId;
+    let searchId = req.params.bookingId || '';
 
-    if (!searchId.startsWith('#')) {
-      searchId = '#' + searchId;
+    if (!searchId.startsWith('#')) searchId = '#' + searchId;
+
+    if (mongoose.Types.ObjectId.isValid(req.params.bookingId)) {
+      const byId = await Booking.findById(req.params.bookingId)
+        .populate('customerId', 'name email phone')
+        .populate('equipmentId', 'name dailyRate category imageUrl equipmentCode securityDeposit');
+      if (byId) return res.status(200).json(byId);
     }
 
     const booking = await Booking.findOne({ bookingId: searchId })
       .populate('customerId', 'name email phone')
-      .populate('equipmentId', 'name dailyRate category imageUrl');
+      .populate('equipmentId', 'name dailyRate category imageUrl equipmentCode securityDeposit');
 
     if (!booking) {
       return res.status(404).json({ message: 'Booking not found. Please check your ID.' });
@@ -542,7 +1176,7 @@ const trackBooking = async (req, res) => {
 };
 
 // ============================================
-// 7. GET DASHBOARD STATS (TPS-198)
+// 7. GET DASHBOARD STATS
 // ============================================
 const getDashboardStats = async (req, res) => {
   try {
@@ -557,8 +1191,6 @@ const getDashboardStats = async (req, res) => {
       endDate: { $lt: today },
     });
 
-    // 🔑 FIX: Revenue eka rentalFee eken witharak — totalFee eke deposit
-    // ekath thiyena nisa revenue walata deposit eka ewanawa
     const revenueData = await Booking.aggregate([
       { $match: { status: { $in: ['Active', 'Completed'] } } },
       {
@@ -583,15 +1215,13 @@ const getDashboardStats = async (req, res) => {
 };
 
 // ============================================
-// 8. GET UPCOMING RETURNS (TPS-201)
+// 8. GET UPCOMING RETURNS
 // ============================================
 const getUpcomingReturns = async (req, res) => {
   try {
-    const today = new Date();
-
     const upcomingReturns = await Booking.find({
       status: 'Active',
-      endDate: { $gte: today },
+      endDate: { $gte: new Date() },
     })
       .sort({ endDate: 1 })
       .limit(5)
@@ -606,11 +1236,10 @@ const getUpcomingReturns = async (req, res) => {
 };
 
 // ============================================
-// 9. GET CHART DATA (TPS-205)
+// 9. GET CHART DATA
 // ============================================
 const getChartData = async (req, res) => {
   try {
-    // 🔄 FIX: revenue walin deposit eka aycin karala rental income witharak
     const revenueByCategory = await Booking.aggregate([
       { $match: { status: { $in: ['Active', 'Completed'] } } },
       {
@@ -660,7 +1289,7 @@ const getChartData = async (req, res) => {
 };
 
 // ============================================
-// 10. SEARCH BOOKING FOR CHECK-IN (TPS-185)
+// 10. SEARCH BOOKING FOR CHECK-IN
 // ============================================
 const searchBookingForCheckIn = async (req, res) => {
   try {
@@ -676,7 +1305,7 @@ const searchBookingForCheckIn = async (req, res) => {
     const bookings = await Booking.find({
       status: { $in: ['Active', 'Approved'] },
       $or: [
-        { bookingId: { $regex: query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' } }, // 🔄 regex escape
+        { bookingId: { $regex: query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' } },
         { customerId: { $in: userIds } },
       ],
     })
@@ -691,13 +1320,12 @@ const searchBookingForCheckIn = async (req, res) => {
 };
 
 // ============================================
-// 11. GET MY BOOKINGS (logged-in customer only) 🆕
+// 11. GET MY BOOKINGS
 // ============================================
 const getMyBookings = async (req, res) => {
   try {
     const bookings = await Booking.find({ customerId: req.user._id })
       .sort({ createdAt: -1 })
-      .populate('customerId', 'name email phone')
       .populate(
         'equipmentId',
         'name dailyRate category imageUrl equipmentCode securityDeposit'
@@ -711,10 +1339,83 @@ const getMyBookings = async (req, res) => {
 };
 
 // ============================================
+// 12. CANCEL BOOKING (Customer — Pending only)
+// ============================================
+const cancelBooking = async (req, res) => {
+  try {
+    const bookingId = req.params.id;
+
+    if (!mongoose.Types.ObjectId.isValid(bookingId)) {
+      return res.status(400).json({ message: 'Invalid Booking ID format' });
+    }
+
+    const booking = await Booking.findById(bookingId)
+      .populate('customerId', 'name phone')
+      .populate('equipmentId', 'name');
+
+    if (!booking) return res.status(404).json({ message: 'Booking not found' });
+
+    const requestUserId = req.user._id || req.user.id;
+    const bookingCustId = booking.customerId?._id || booking.customerId;
+    if (String(bookingCustId) !== String(requestUserId)) {
+      return res.status(403).json({ message: 'You can only cancel your own bookings.' });
+    }
+
+    if (booking.status !== 'Pending') {
+      return res.status(409).json({
+        message: `Booking is already '${booking.status}' and cannot be cancelled. Only Pending requests can be cancelled.`,
+      });
+    }
+
+    booking.status = 'Cancelled';
+    booking.cancelledAt = new Date();
+    await booking.save();
+
+    await safeCreateNotification({
+      user: bookingCustId,
+      targetRole: 'customer',
+      type: 'system',
+      title: 'Booking Cancelled ❌',
+      message: `Your booking ${booking.bookingId} has been cancelled successfully. The selected dates have been released. You can book again anytime.`,
+      bookingId: booking._id,
+    });
+
+    await Promise.all([
+      notifyAdmin({
+        type: 'booking_cancelled',
+        title: 'Booking Cancelled by Customer',
+        message: `${booking.customerId?.name || 'A customer'} cancelled booking ${booking.bookingId}. The dates are now free.`,
+        bookingId: booking._id,
+      }),
+      emailProprietor('booking_cancelled', {
+        businessName: BUSINESS_NAME_SHORT,
+        customerName: booking.customerId?.name || 'A customer',
+        customerPhone: booking.customerId?.phone || '',
+        equipmentName: booking.equipmentId?.name || 'Equipment',
+        bookingId: booking.bookingId,
+        website: BUSINESS_WEBSITE,
+      }),
+    ]);
+
+    res.status(200).json({
+      message: 'Booking cancelled successfully',
+      data: {
+        bookingId: booking.bookingId,
+        status: booking.status,
+        cancelledAt: booking.cancelledAt,
+      },
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// ============================================
 // EXPORTS
 // ============================================
 module.exports = {
-  checkAvailability, // 🆕 — Frontend ItemDetails "Check Availability" call ekata
+  checkAvailability,
   createBooking,
   getBookings,
   updateBookingStatus,
@@ -726,4 +1427,5 @@ module.exports = {
   getChartData,
   searchBookingForCheckIn,
   getMyBookings,
+  cancelBooking,
 };
