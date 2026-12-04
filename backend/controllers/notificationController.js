@@ -32,20 +32,32 @@ exports.getMyNotifications = async (req, res) => {
     if (!isAdminUser(req)) {
       const existingCount = await Notification.countDocuments({ user: userId });
       if (existingCount === 0) {
-        const pastBookings = await Booking.find({
-          $or: [{ user: userId }, { customer: userId }, { customerEmail: req.user?.email }],
-        }).populate('equipment', 'name');
+        const pastBookings = await Booking.find({ customerId: userId })
+          .sort({ createdAt: -1 })
+          .populate('equipmentId', 'name');
 
         if (pastBookings.length > 0) {
-          const backfillDocs = pastBookings.map((b) => ({
-            user: userId,
-            targetRole: 'customer',
-            bookingId: b._id,
-            title: `Booking ${b.status}`,
-            message: `Your booking ${b.bookingId} for ${b.equipment?.name || 'equipment'} is ${b.status}.`,
-            isRead: true,
-            createdAt: b.updatedAt || b.createdAt,
-          }));
+          const backfillDocs = pastBookings.map((b) => {
+            const eqName = b.equipmentId?.name || 'equipment';
+            const title =
+              b.status === 'Approved' ? 'Booking Approved! 🎉'
+              : b.status === 'Rejected' ? 'Booking Rejected'
+              : b.status === 'Active' ? 'Gear Checked Out 🎸'
+              : b.status === 'Completed' ? 'Rental Completed ✅'
+              : b.status === 'Cancelled' ? 'Booking Cancelled ❌'
+              : 'Booking Request Submitted 📝';
+
+            return {
+              user: userId,
+              targetRole: 'customer',
+              type: 'system',
+              bookingId: b._id,
+              title,
+              message: `Your booking ${b.bookingId} (${eqName}) is currently ${b.status}.`,
+              isRead: true,
+              createdAt: b.updatedAt || b.createdAt,
+            };
+          });
           await Notification.insertMany(backfillDocs);
         }
       }
