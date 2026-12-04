@@ -61,7 +61,7 @@ const Login = () => {
   const [isLoading, setIsLoading] = useState(false);
 
   const { login } = useAuth();
-  const toast = useToast(); // 🆕 Glass toast
+  const toast = useToast();
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
@@ -193,7 +193,14 @@ const Login = () => {
                 <input type="checkbox" className="accent-[#43B062] w-4 h-4 rounded" />
                 Remember me
               </label>
-              <a href="#" className="text-[#43B062] hover:underline font-medium">Forgot Password?</a>
+
+              {/* ✅ FIX: <a href="#"> → <Link> — දැන් Forgot Password page එකට යනවා */}
+              <Link
+                to="/forgot-password"
+                className="text-[#43B062] hover:underline font-medium"
+              >
+                Forgot Password?
+              </Link>
             </div>
 
             <ActionButton

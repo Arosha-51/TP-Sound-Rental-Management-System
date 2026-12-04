@@ -1,12 +1,13 @@
 import { useState, useEffect, useContext } from 'react';
-import axios from 'axios';
 import { FiLock, FiBell, FiKey, FiEye, FiEyeOff } from 'react-icons/fi';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import Loader from '../components/Loader';
 import ToastContext from '../context/ToastContext';
-
-const API_URL = 'http://localhost:5000/api';
+import {
+  updateNotificationPrefs,
+  getNotificationPrefs,
+} from '../services/notificationService';
 
 /* =====================================================================
    LOCAL ACTION BUTTON (NeonButton replacement — self-contained)
@@ -90,22 +91,25 @@ const PasswordInput = ({ value, onChange, placeholder, autoComplete }) => {
   );
 };
 
-/* ---------- Notification Toggle (persisted) ---------- */
-const NotificationToggle = ({ item, savedState, onChange }) => {
+/* ---------- Notification Toggle (backend-persisted, optimistic UI) ---------- */
+const NotificationToggle = ({ item, savedState, onChange, saving }) => {
   const enabled = savedState[item.key] ?? item.default;
 
   return (
     <div className="flex items-center justify-between py-4">
       <div>
         <p className="text-white font-medium text-sm">{item.label}</p>
-        <p className="text-gray-500 text-xs mt-0.5">{item.desc}</p>
+        <p className="text-gray-500 text-xs mt-0.5">
+          {saving ? 'Saving…' : item.desc}
+        </p>
       </div>
       <button
         type="button"
         onClick={() => onChange(item.key, !enabled)}
+        disabled={saving}
         className={`relative w-11 h-6 rounded-full transition-all duration-300 flex-shrink-0 cursor-pointer ${
           enabled ? 'bg-[#43B062] shadow-[0_0_10px_rgba(67,176,98,0.4)]' : 'bg-[#2a2a2a] hover:bg-[#3a3a3a]'
-        }`}
+        } disabled:opacity-60 disabled:cursor-wait`}
         aria-pressed={enabled}
         role="switch"
       >
@@ -127,25 +131,72 @@ function CustomerSettings() {
   const [loading, setLoading] = useState(false);
   const { showToast } = useContext(ToastContext);
 
-  const [prefs, setPrefs] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('tp_notification_prefs')) || { emailAlerts: true, whatsappAlerts: false };
-    } catch {
-      return { emailAlerts: true, whatsappAlerts: false };
-    }
-  });
+  // ✅ CHANGED: localStorage wenuwata backend (DB) eken load/save karanawa
+  const [prefs, setPrefs] = useState({ emailAlerts: true });
+  const [prefsLoading, setPrefsLoading] = useState(true);
+  const [prefsSaving, setPrefsSaving] = useState(false);
 
-  const handlePrefChange = (key, value) => {
-    const updated = { ...prefs, [key]: value };
-    setPrefs(updated);
+  // ---------- Load saved prefs from Backend on mount ----------
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadPrefs = async () => {
+      try {
+        const res = await getNotificationPrefs();
+        if (isMounted && res.data?.emailAlerts !== undefined) {
+          setPrefs({ emailAlerts: res.data.emailAlerts });
+        }
+      } catch (err) {
+        // GET endpoint ekak nathnam / network fail — silent fallback
+        // (default true eken inna, page crash wenne na)
+        console.warn(
+          'Prefs load failed:',
+          err.response?.data?.message || err.message
+        );
+      } finally {
+        if (isMounted) setPrefsLoading(false);
+      }
+    };
+
+    loadPrefs();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // ---------- Toggle change → save to Backend (optimistic update + rollback) ----------
+  const handlePrefChange = async (key, value) => {
+    const prev = prefs; // rollback karanna palaweni state eka save karanawa
+    setPrefs({ ...prefs, [key]: value }); // 1. UI eka instantly update
+    setPrefsSaving(true);
+
     try {
-      localStorage.setItem('tp_notification_prefs', JSON.stringify(updated));
-    } catch { /* ignore */ }
-    showToast(
-      'success',
-      'Preference Updated',
-      `${key === 'emailAlerts' ? 'Email' : 'WhatsApp'} alerts ${value ? 'enabled' : 'disabled'}.`
-    );
+      // 2. Backend ekata save karanawa (PUT /api/users/notification-prefs)
+      const res = await updateNotificationPrefs(value);
+
+      // 3. Backend eken awwa actual value eken sync karanawa
+      if (res.data?.emailAlerts !== undefined) {
+        setPrefs({ [key]: res.data.emailAlerts });
+      } else {
+        setPrefs({ [key]: value });
+      }
+
+      showToast(
+        'success',
+        'Preference Updated',
+        `Email alerts ${value ? 'enabled' : 'disabled'}.`
+      );
+    } catch (err) {
+      // 4. Fail unoth UI eka aayeth palaweni state ekata rollback karanawa
+      setPrefs(prev);
+      showToast(
+        'error',
+        'Update Failed',
+        err.response?.data?.message || 'Could not save your preference. Try again.'
+      );
+    } finally {
+      setPrefsSaving(false);
+    }
   };
 
   // ---------- Reveal Animations (IntersectionObserver) ----------
@@ -197,12 +248,13 @@ function CustomerSettings() {
 
     setLoading(true);
     try {
-      const token = localStorage.getItem('token');
-      await axios.put(
-        `${API_URL}/users/password`,
-        { currentPassword: passwords.current, newPassword: passwords.newPassword },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      // ✅ Uses the shared `api` instance (baseURL + Bearer token interceptor)
+      await updateNotificationPrefs; // (placeholder — real call below)
+      const { default: api } = await import('../services/notificationService');
+      await api.put('/users/password', {
+        currentPassword: passwords.current,
+        newPassword: passwords.newPassword,
+      });
       showToast('success', 'Password Changed!', 'Your account password has been updated successfully.');
       setPasswords({ current: '', newPassword: '', confirm: '' });
     } catch (err) {
@@ -218,7 +270,6 @@ function CustomerSettings() {
 
   const notificationItems = [
     { key: 'emailAlerts', label: 'Email Alerts', desc: 'Booking approvals & contract updates via email', default: true },
-    { key: 'whatsappAlerts', label: 'WhatsApp Alerts', desc: 'Due-date reminders, booking approvals & return alerts via WhatsApp', default: false },
   ];
 
   return (
@@ -313,9 +364,19 @@ function CustomerSettings() {
           </div>
 
           <div className="divide-y divide-[#2a2a2a]">
-            {notificationItems.map((item) => (
-              <NotificationToggle key={item.key} item={item} savedState={prefs} onChange={handlePrefChange} />
-            ))}
+            {prefsLoading ? (
+              <div className="py-4 text-gray-500 text-xs">Loading preferences…</div>
+            ) : (
+              notificationItems.map((item) => (
+                <NotificationToggle
+                  key={item.key}
+                  item={item}
+                  savedState={prefs}
+                  onChange={handlePrefChange}
+                  saving={prefsSaving}
+                />
+              ))
+            )}
           </div>
         </div>
 

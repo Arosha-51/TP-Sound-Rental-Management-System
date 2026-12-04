@@ -5,8 +5,8 @@ import { FiSearch, FiFilter, FiX, FiArrowRight } from 'react-icons/fi';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import Loader from '../components/Loader';
-import { useAuth } from '../context/AuthContext'; // 🆕
-import AuthRequiredModal from '../components/AuthRequiredModal'; // 🆕
+import { useAuth } from '../context/AuthContext';
+import AuthRequiredModal from '../components/AuthRequiredModal';
 
 // Image imports
 import maxtoneDrumKit from '../assets/Gear_Maxtone_Drum_Kit.jpg';
@@ -88,21 +88,21 @@ function Catalog() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // 🆕 Auth check — guest Book Now eka gate karanna
+  // Auth check — guest Book Now eka gate karanna
   const auth = useAuth();
   const { user } = auth || {};
 
   const categoryParam = searchParams.get('category') || 'All';
-  const searchParam = searchParams.get('search') || ''; // 🆕 URL eken search term eka
+  const searchParam = searchParams.get('search') || '';
 
   const [equipment, setEquipment] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState(categoryParam);
-  const [searchTerm, setSearchTerm] = useState(searchParam); // 🆕 initial value URL eken
-  const [authPromptOpen, setAuthPromptOpen] = useState(false); // 🆕 Sign In popup state
+  const [searchTerm, setSearchTerm] = useState(searchParam);
+  const [authPromptOpen, setAuthPromptOpen] = useState(false);
 
-  // 🆕 URL search param eka change unama (navbar search navigate ekak wagayak) state ekata sync
+  // URL search param eka change unama state ekata sync
   useEffect(() => {
     setSearchTerm(searchParam);
   }, [searchParam]);
@@ -142,7 +142,7 @@ function Catalog() {
 
   const categories = ['All', 'Guitars & Basses', 'Keyboards & Synth', 'Drums & Percussion', 'PA & Lighting'];
 
-  // 🆕 URL params helper — category + search dekama preserve karala set karanawa
+  // URL params helper — category + search dekama preserve karala set karanawa
   const updateParams = (cat, term, replace = false) => {
     const params = {};
     if (cat && cat !== 'All') params.category = cat;
@@ -152,16 +152,16 @@ function Catalog() {
 
   const handleCategoryChange = (cat) => {
     setSelectedCategory(cat);
-    updateParams(cat, searchTerm); // 🔄 search term eka preserve karanawa (kalin wipe wenne na)
+    updateParams(cat, searchTerm);
   };
 
-  // 🆕 Catalog page search input eken type karaddi URL param eka live update (replace — history spam na)
+  // Catalog page search input eken type karaddi URL param eka live update (replace — history spam na)
   const handleSearchChange = (value) => {
     setSearchTerm(value);
     updateParams(selectedCategory, value, true);
   };
 
-  // 🆕 Book Now gate — guest nan Sign In popup, logged-in nan ItemDetails ekata
+  // Book Now gate — guest nan Sign In popup, logged-in nan ItemDetails ekata
   const handleBookNow = (item) => {
     if (!user) {
       setAuthPromptOpen(true);
@@ -176,7 +176,7 @@ function Catalog() {
     const matchSearch =
       !searchLower ||
       (item.name && item.name.toLowerCase().includes(searchLower)) ||
-      (item.category && item.category.toLowerCase().includes(searchLower)); // 🔍 category eka match karanath
+      (item.category && item.category.toLowerCase().includes(searchLower));
     return matchCategory && matchSearch;
   });
 
@@ -209,7 +209,7 @@ function Catalog() {
         </div>
 
         {/* Filters & Search */}
-        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 mb-12 reveal delay-100">
+        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 mb-12 reveal">
           <div className="flex gap-3 overflow-x-auto pb-2 w-full lg:w-auto hide-scrollbar">
             {categories.map((cat) => (
               <button
@@ -231,12 +231,12 @@ function Catalog() {
               type="text"
               placeholder="Search equipment..."
               value={searchTerm}
-              onChange={(e) => handleSearchChange(e.target.value)} /* 🔄 URL sync */
+              onChange={(e) => handleSearchChange(e.target.value)}
               className="w-full bg-[#131313] border border-[#2a2a2a] rounded-lg pl-12 pr-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#43B062] transition-colors duration-300"
             />
             {searchTerm && (
               <button
-                onClick={() => handleSearchChange('')} /* 🔄 param eka clear karanath */
+                onClick={() => handleSearchChange('')}
                 className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-500 hover:text-white cursor-pointer"
               >
                 <FiX size={16} />
@@ -264,49 +264,75 @@ function Catalog() {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-6 sm:gap-8">
             {filteredEquipment.map((item, index) => (
+              /* ============================================================
+                 ✅ WHOLE-BOX REVEAL:
+                 Outer wrapper = reveal. Meka nisa IMAGE + content + button
+                 okkoma EKA BOX EKA WIDIYATAMA smooth fade + rise wenawa.
+                 Image eka witharak wenama enne na.
+                 Inner card = hover effects (lift + neon border + glow).
+                 ============================================================ */
               <div
                 key={item._id}
-                className={`bg-[#131313] border border-[#2a2a2a] rounded-xl overflow-hidden group hover:border-[#43B062]/50 transition-all duration-700 flex flex-col hover:-translate-y-2 reveal delay-${(index % 4) * 100}`}
+                className="reveal h-full"
+                style={{ transitionDelay: `${(index % 4) * 100}ms` }}
               >
-                <div className="relative aspect-[4/3] bg-[#1a1a1a] overflow-hidden cursor-pointer" onClick={() => navigate(`/equipment/${item._id}`)}>
-                  <img
-                    src={getMainImage(item)}
-                    alt={item.name}
-                    className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-1000 ease-out"
-                  />
-                  <div className="absolute top-3 right-3">
-                    <span className={`px-3 py-1 rounded-md text-xs font-semibold backdrop-blur-md ${item.status === 'Available' ? 'bg-[#43B062]/20 text-[#43B062] border border-[#43B062]/50' : 'bg-red-500/20 text-red-400 border border-red-500/50'
-                      }`}>
-                      {item.status}
-                    </span>
+                <div
+                  className="h-full bg-[#131313] border border-[#2a2a2a] rounded-xl overflow-hidden group flex flex-col
+                             transition-[transform,border-color,box-shadow] duration-500 ease-out
+                             hover:-translate-y-2 hover:border-[#43B062]/50
+                             hover:shadow-[0_20px_40px_-15px_rgba(67,176,98,0.15)]
+                             will-change-transform"
+                >
+                  {/* Image — eka card eke kotasak witharai, wenama animate wenne na */}
+                  <div
+                    className="relative aspect-[4/3] bg-[#1a1a1a] overflow-hidden cursor-pointer"
+                    onClick={() => navigate(`/equipment/${item._id}`)}
+                  >
+                    <img
+                      src={getMainImage(item)}
+                      alt={item.name}
+                      className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-1000 ease-out"
+                    />
+                    <div className="absolute top-3 right-3">
+                      <span className={`px-3 py-1 rounded-md text-xs font-semibold backdrop-blur-md ${item.status === 'Available' ? 'bg-[#43B062]/20 text-[#43B062] border border-[#43B062]/50' : 'bg-red-500/20 text-red-400 border border-red-500/50'
+                        }`}>
+                        {item.status}
+                      </span>
+                    </div>
                   </div>
-                </div>
 
-                <div className="p-5 flex flex-col flex-1">
-                  <div className="flex justify-between items-start mb-3">
-                    <p className="text-gray-500 text-xs font-semibold tracking-wider">{item.equipmentCode}</p>
-                    <span className="text-[#43B062] text-xs font-medium bg-[#43B062]/10 px-2 py-1 rounded-md">{item.category}</span>
-                  </div>
-                  <h3 className="text-white font-semibold text-lg mb-4 leading-snug flex-1 line-clamp-2 cursor-pointer hover:text-[#43B062] transition-colors duration-300" onClick={() => navigate(`/equipment/${item._id}`)}>{item.name}</h3>
-
-                  <div className="mt-auto pt-4 border-t border-[#2a2a2a]">
-                    <p className="text-[#43B062] font-semibold text-xl mb-4">
-                      LKR {item.dailyRate.toLocaleString()} <span className="text-gray-500 text-sm font-normal">/ day</span>
-                    </p>
-                    <ActionButton
-                      full
-                      disabled={item.status !== 'Available'}
-                      onClick={() => handleBookNow(item)} /* 🔄 guest gate */
-                      className="rounded-lg"
+                  {/* Content */}
+                  <div className="p-5 flex flex-col flex-1">
+                    <div className="flex justify-between items-start mb-3">
+                      <p className="text-gray-500 text-xs font-semibold tracking-wider">{item.equipmentCode}</p>
+                      <span className="text-[#43B062] text-xs font-medium bg-[#43B062]/10 px-2 py-1 rounded-md">{item.category}</span>
+                    </div>
+                    <h3
+                      className="text-white font-semibold text-lg mb-4 leading-snug flex-1 line-clamp-2 cursor-pointer hover:text-[#43B062] transition-colors duration-300"
+                      onClick={() => navigate(`/equipment/${item._id}`)}
                     >
-                      {item.status === 'Available' ? (
-                        <>
-                          Book Now <FiArrowRight size={16} className="group-hover/btn:translate-x-1 transition-transform" />
-                        </>
-                      ) : (
-                        'Unavailable'
-                      )}
-                    </ActionButton>
+                      {item.name}
+                    </h3>
+
+                    <div className="mt-auto pt-4 border-t border-[#2a2a2a]">
+                      <p className="text-[#43B062] font-semibold text-xl mb-4">
+                        LKR {item.dailyRate.toLocaleString()} <span className="text-gray-500 text-sm font-normal">/ day</span>
+                      </p>
+                      <ActionButton
+                        full
+                        disabled={item.status !== 'Available'}
+                        onClick={() => handleBookNow(item)}
+                        className="rounded-lg"
+                      >
+                        {item.status === 'Available' ? (
+                          <>
+                            Book Now <FiArrowRight size={16} className="group-hover/btn:translate-x-1 transition-transform" />
+                          </>
+                        ) : (
+                          'Unavailable'
+                        )}
+                      </ActionButton>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -317,7 +343,7 @@ function Catalog() {
 
       <Footer />
 
-      {/* 🆕 Guest Book Now → Sign In / Sign Up popup */}
+      {/* Guest Book Now → Sign In / Sign Up popup */}
       <AuthRequiredModal
         open={authPromptOpen}
         onClose={() => setAuthPromptOpen(false)}
