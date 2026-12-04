@@ -672,10 +672,10 @@ function AdminLayout({ children }) {
         {/* Floating glass top bar — z-10 sits below page modals but above content */}
         <header
           className="absolute top-0 left-0 right-0 z-30 mx-4 mt-4
-                     bg-[#161616]/85 backdrop-blur-2xl
-                     border border-white/10
+                     bg-[#161616]/35 backdrop-blur-3xl backdrop-saturate-150
+                     border border-white/15
                      rounded-2xl
-                     shadow-[0_10px_40px_-12px_rgba(0,0,0,0.7),inset_0_1px_0_0_rgba(255,255,255,0.08)]"
+                     shadow-[0_12px_40px_-10px_rgba(0,0,0,0.6),inset_0_1px_0_0_rgba(255,255,255,0.14)]"
         >
           <div className="flex items-center justify-between px-5 py-3.5">
             <div className="flex items-center gap-3">
