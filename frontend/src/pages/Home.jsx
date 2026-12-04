@@ -5,6 +5,7 @@ import { FiChevronRight, FiSend, FiClock, FiPhone, FiMapPin, FiChevronDown } fro
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import Loader from '../components/Loader';
+import { useToast } from '../context/ToastContext';
 
 import homepageImg from '../assets/Homepageimg.jpg';
 
@@ -33,6 +34,16 @@ const imageMap = {
 const DEFAULT_IMAGE = 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?q=80&w=1000&auto=format&fit=crop';
 const API_URL = 'http://localhost:5000/api';
 
+/* =====================================================================
+   CONTACT FORM CONFIG (FormSubmit — no backend needed)
+   Client inbox: tpsound.info@gmail.com
+   ⚠️ FIRST-TIME ACTIVATION: පළවෙනි පාර submit කරද්දී FormSubmit එකෙන්
+   activation email එකක් මේ address එකට එනවා — inbox එකේ link එක
+   click කරාම ඉස්සරහට හැම message එකක්ම එනවා. (පාරක් විතරයි ඕන)
+   ===================================================================== */
+const CLIENT_EMAIL = 'tpsound.info@gmail.com';
+const FORMSUBMIT_URL = `https://formsubmit.co/ajax/${CLIENT_EMAIL}`;
+
 const getMainImage = (eq) => eq.imageUrl || imageMap[eq.name] || DEFAULT_IMAGE;
 
 /* =====================================================================
@@ -43,7 +54,7 @@ const getMainImage = (eq) => eq.imageUrl || imageMap[eq.name] || DEFAULT_IMAGE;
 function ActionButton({ children, onClick, variant = 'solid', className = '', ...props }) {
   const [ripples, setRipples] = useState([]);
 
-  const base = 'relative overflow-hidden group/btn inline-flex items-center justify-center gap-2 font-bold select-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#43B062] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0f0f0f] transition-all duration-300 ease-out will-change-transform active:scale-[0.96] active:duration-75';
+  const base = 'relative overflow-hidden group/btn inline-flex items-center justify-center gap-2 font-bold select-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#43B062] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0f0f0f] transition-all duration-300 ease-out will-change-transform active:scale-[0.96] active:duration-75 disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:scale-100';
 
   const variants = {
     // Primary green — glow + shine sweep on hover
@@ -100,10 +111,71 @@ function ActionButton({ children, onClick, variant = 'solid', className = '', ..
 function Home() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { showToast } = useToast(); // ✅ ToastContext — success/error/info toasts (glass card + sound)
   const [equipment, setEquipment] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const [openFaq, setOpenFaq] = useState(null);
+
+  /* ===== Contact form state (FormSubmit integration) ===== */
+  const [contactForm, setContactForm] = useState({
+    name: '',
+    phone: '',
+    email: '',
+    message: '',
+  });
+  const [sending, setSending] = useState(false);
+
+  const handleContactChange = (e) => {
+    setContactForm({ ...contactForm, [e.target.name]: e.target.value });
+  };
+
+  const handleContactSubmit = async (e) => {
+    e.preventDefault();
+
+    // ---------- Client-side validation (API ekata yanata kalin) ----------
+    if (!contactForm.name.trim()) {
+      showToast('error', 'Name Required', 'Please enter your full name before sending.');
+      return;
+    }
+    if (!contactForm.phone.trim()) {
+      showToast('error', 'Phone Number Required', 'Please enter a contact number so we can reach you.');
+      return;
+    }
+    if (!contactForm.email.trim()) {
+      showToast('error', 'Email Required', 'Please enter your email address.');
+      return;
+    }
+    if (!contactForm.message.trim()) {
+      showToast('error', 'Message Empty', 'Please write a short message describing your inquiry.');
+      return;
+    }
+
+    setSending(true);
+    try {
+      await axios.post(
+        FORMSUBMIT_URL,
+        {
+          _subject: `🎵 New Website Inquiry — ${contactForm.name}`,
+          _template: 'table',
+          _captcha: 'false',
+          Name: contactForm.name,
+          Phone: contactForm.phone,
+          Email: contactForm.email,
+          Message: contactForm.message,
+        },
+        { headers: { 'Content-Type': 'application/json', Accept: 'application/json' } }
+      );
+      // ✅ Success — fancy toast + form reset
+      showToast('success', 'Message Sent! 🎵', "Thanks for reaching out — we'll get back to you shortly.");
+      setContactForm({ name: '', phone: '', email: '', message: '' });
+    } catch (err) {
+      console.error('Contact form error:', err);
+      showToast('error', 'Failed to Send', 'Something went wrong. Please call us instead: +94 71 551 9846');
+    } finally {
+      setSending(false);
+    }
+  };
 
   const faqs = [
     { q: "How do I make a booking?", a: "Simply browse our catalog, select the gear you need, choose your dates, and click 'Book Now'. We will review your request and confirm availability." },
@@ -111,6 +183,22 @@ function Home() {
     { q: "Can I extend my rental period?", a: "Yes, you can extend your rental period subject to equipment availability. Please contact us at least 24 hours before your return date to arrange an extension." },
     { q: "Do you offer delivery services?", a: "Currently, we operate on a pick-up basis from our location in Kuruwita. However, for large event packages, please contact us directly to discuss possible delivery arrangements." },
     { q: "What happens if the equipment is damaged?", a: "Any damage will be assessed upon return. Repair or replacement costs will be deducted from your security deposit. If the cost exceeds the deposit, you will be billed for the difference." }
+  ];
+
+  /* ===== About Us — feature highlights (unique description per point) ===== */
+  const features = [
+    {
+      title: 'Premium Gear',
+      description: 'Stage-ready instruments and pro audio equipment from trusted brands — always tested and gig-quality.',
+    },
+    {
+      title: 'Affordable Rates',
+      description: 'Fair, transparent daily pricing with no hidden charges — built for local bands and event budgets.',
+    },
+    {
+      title: 'Expert Support',
+      description: 'Guidance from real musicians and sound engineers — we help you pick the right gear for your gig.',
+    },
   ];
 
   const toggleFaq = (index) => {
@@ -124,11 +212,13 @@ function Home() {
         setEquipment(response.data.slice(0, 4));
       } catch (err) {
         console.error("Error fetching equipment:", err);
+        showToast('error', 'Could Not Load Catalog', 'Unable to fetch featured gear right now. Please refresh the page or try again later.');
       } finally {
         setLoading(false);
       }
     };
     fetchEquipment();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -275,14 +365,14 @@ function Home() {
               Serving musicians, event organizers, and artists in Kuruwita and beyond since 2020. At T.P. Sound & Musical Gear Rentals, we provide top-tier audio equipment, backlines, and instruments to bring your events to life.
             </p>
             <div className="space-y-6">
-              {['Premium Gear', 'Affordable Rates', 'Expert Support'].map((title, i) => (
+              {features.map((feature, i) => (
                 <div key={i} className={`flex gap-4 reveal delay-${(i + 1) * 100}`}>
                   <div className="w-10 h-10 rounded-full bg-[#43B062]/10 flex items-center justify-center flex-shrink-0 mt-1">
                     <span className="text-[#43B062] font-bold text-sm">✓</span>
                   </div>
                   <div>
-                    <h4 className="text-white font-semibold text-base mb-1">{title}</h4>
-                    <p className="text-gray-500 text-sm">Top-tier, stage-ready equipment from world-class brands.</p>
+                    <h4 className="text-white font-semibold text-base mb-1">{feature.title}</h4>
+                    <p className="text-gray-500 text-sm">{feature.description}</p>
                   </div>
                 </div>
               ))}
@@ -375,7 +465,7 @@ function Home() {
                   </div>
                   <div>
                     <p className="text-white font-semibold text-xs mb-0.5 tracking-wider">OPENING HOURS</p>
-                    <p className="text-gray-400 text-sm">Mon - Sun, 8:00 AM - 8:00 PM</p>
+                    <p className="text-gray-400 text-sm">Mon - Sun, 8:00 AM - 5:00 PM</p>
                   </div>
                 </div>
 
@@ -385,7 +475,7 @@ function Home() {
                   </div>
                   <div>
                     <p className="text-white font-semibold text-xs mb-0.5 tracking-wider">CALL FOR BOOKING</p>
-                    <p className="text-gray-400 text-sm">+94 77 123 4567</p>
+                    <p className="text-gray-400 text-sm">+94 71 551 9846</p>
                   </div>
                 </div>
 
@@ -404,12 +494,18 @@ function Home() {
             <div className="p-8 md:w-3/5 bg-[#131313]">
               <h3 className="text-lg font-bold text-white mb-4">Send us a Message</h3>
 
-              <form onSubmit={(e) => e.preventDefault()} className="space-y-3">
+              {/* ✅ Success/Error feedback dan FancyToast eken danenawa — inline banners ain kala */}
+
+              <form onSubmit={handleContactSubmit} className="space-y-3">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs text-gray-400 mb-1">Full Name *</label>
                     <input
                       type="text"
+                      name="name"
+                      required
+                      value={contactForm.name}
+                      onChange={handleContactChange}
                       placeholder="John Doe"
                       className="w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-md p-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#43B062] focus:shadow-[0_0_12px_rgba(67,176,98,0.15)] transition-all duration-300"
                     />
@@ -418,6 +514,10 @@ function Home() {
                     <label className="block text-xs text-gray-400 mb-1">Phone Number *</label>
                     <input
                       type="tel"
+                      name="phone"
+                      required
+                      value={contactForm.phone}
+                      onChange={handleContactChange}
                       placeholder="+94 77 000 0000"
                       className="w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-md p-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#43B062] focus:shadow-[0_0_12px_rgba(67,176,98,0.15)] transition-all duration-300"
                     />
@@ -428,6 +528,10 @@ function Home() {
                   <label className="block text-xs text-gray-400 mb-1">Email Address *</label>
                   <input
                     type="email"
+                    name="email"
+                    required
+                    value={contactForm.email}
+                    onChange={handleContactChange}
                     placeholder="you@example.com"
                     className="w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-md p-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#43B062] focus:shadow-[0_0_12px_rgba(67,176,98,0.15)] transition-all duration-300"
                   />
@@ -436,14 +540,26 @@ function Home() {
                 <div>
                   <label className="block text-xs text-gray-400 mb-1">Your Message *</label>
                   <textarea
-                    rows="2"
+                    rows="3"
+                    name="message"
+                    required
+                    value={contactForm.message}
+                    onChange={handleContactChange}
                     placeholder="Write your message here..."
                     className="w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-md p-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#43B062] focus:shadow-[0_0_12px_rgba(67,176,98,0.15)] transition-all duration-300 resize-none"
                   ></textarea>
                 </div>
 
-                <ActionButton type="submit" className="w-full py-3 mt-2 text-sm rounded-md">
-                  Send Message <FiSend size={16} className="transition-transform duration-300 group-hover/btn:translate-x-1 group-hover/btn:-translate-y-0.5" />
+                <ActionButton
+                  type="submit"
+                  disabled={sending}
+                  className="w-full py-3 mt-2 text-sm rounded-md"
+                >
+                  {sending ? (
+                    <>Sending...</>
+                  ) : (
+                    <>Send Message <FiSend size={16} className="transition-transform duration-300 group-hover/btn:translate-x-1 group-hover/btn:-translate-y-0.5" /></>
+                  )}
                 </ActionButton>
               </form>
             </div>
