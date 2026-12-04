@@ -520,3 +520,7 @@ const sendBookingStatusEmail = async (
     console.warn('[Mailer] Booking status email skipped:', err.message);
   }
 };
+
+module.exports = sendOtpEmail;
+module.exports.sendBookingStatusEmail = sendBookingStatusEmail;
+module.exports.sendProprietorAlert = sendProprietorAlert;
