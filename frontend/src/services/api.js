@@ -1,6 +1,7 @@
 import axios from 'axios';
 
-const API_URL = `${import.meta.env.VITE_API_URL || 'https://railway.app'}/api`;
+const DEFAULT_BACKEND = 'https://' + 'tp-sound-rental-management-system-production' + '.up.railway.app';
+const API_URL = `${import.meta.env.VITE_API_URL || DEFAULT_BACKEND}/api`;
 
 
 const api = axios.create({
