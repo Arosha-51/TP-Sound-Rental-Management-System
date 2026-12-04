@@ -9,7 +9,7 @@ const app = express();
 
 // Serve the React app on localhost:5173 (3000 kept as fallback); allow cookies on cross-origin requests.
 app.use(cors({
-  origin: ['http://localhost:5173', 'http://localhost:3000'],
+  origin: ['http://localhost:5173', 'https://pages.dev'],
   credentials: true,
 }));
 
