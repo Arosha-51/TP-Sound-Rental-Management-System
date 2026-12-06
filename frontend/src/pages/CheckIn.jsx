@@ -76,7 +76,7 @@ function CheckInStyles() {
         50% { box-shadow: 0 0 16px -2px rgba(229, 96, 76, 0.7); }
       }
 
-      // ===== INTERNAL SCROLL AREA (no swing/jitter) =====
+      /* ===== INTERNAL SCROLL AREA (no swing/jitter) ===== */
       .ck-scroll-list {
         overflow-y: auto;
         overscroll-behavior: contain;
@@ -104,7 +104,7 @@ function CheckInStyles() {
         scrollbar-color: #2f2f2f #131313;
       }
 
-      // ===== FULL-PAGE BLUR OVERLAY (z-index 9000) =====
+      /* ===== FULL-PAGE BLUR OVERLAY (z-index 9000) ===== */
       // Rendered via createPortal into the body, so it escapes the
       // layout's stacking context and covers the sidebar (z-20) and
       // main content (z-10) alike.
