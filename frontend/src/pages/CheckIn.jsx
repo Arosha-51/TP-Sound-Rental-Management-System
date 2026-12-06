@@ -504,7 +504,10 @@ const CheckIn = () => {
   const fetchActiveRentals = async () => {
     try {
       setInitialLoading(true);
-      const res = await axios.get(`${BASE_URL}/bookings`);
+      const token = localStorage.getItem('token') || localStorage.getItem('authToken');
+      const res = await api.get('/bookings', {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
       const active = (res.data || []).filter((b) => b.status === 'Active');
       setActiveRentals(active);
     } catch (err) {
