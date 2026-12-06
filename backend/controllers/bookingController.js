@@ -1266,53 +1266,114 @@ const getUpcomingReturns = async (req, res) => {
 
 // ===== GET CHART DATA =====
 
-// Feeds the analytics charts: revenue by equipment category (with a lookup
-// into the equipment collection) and monthly revenue, both excluding
-// security deposits from the revenue figures.
+// Feeds the analytics charts: revenue by equipment category, monthly revenue,
+// status counts (Active, Completed, Pending), top rented equipment, and month-over-month growth.
 const getChartData = async (req, res) => {
   try {
-    const revenueByCategory = await Booking.aggregate([
-      { $match: { status: { $in: ['Active', 'Completed'] } } },
-      {
-        $lookup: {
-          from: 'equipment',
-          localField: 'equipmentId',
-          foreignField: '_id',
-          as: 'equipmentInfo',
-        },
-      },
-      { $unwind: '$equipmentInfo' },
-      {
-        $group: {
-          _id: '$equipmentInfo.category',
-          revenue: {
-            $sum: {
-              $subtract: ['$totalFee', { $ifNull: ['$securityDeposit', 0] }],
-            },
-          },
-          count: { $sum: 1 },
-        },
-      },
-      { $project: { name: '$_id', value: '$revenue', count: 1, _id: 0 } },
-    ]);
-
-    const monthlyRevenue = await Booking.aggregate([
-      { $match: { status: { $in: ['Active', 'Completed'] } } },
-      {
-        $group: {
-          _id: { $month: '$createdAt' },
-          revenue: {
-            $sum: {
-              $subtract: ['$totalFee', { $ifNull: ['$securityDeposit', 0] }],
-            },
+    const [revenueByCategory, monthlyRevenue, statusAgg, topRented] = await Promise.all([
+      Booking.aggregate([
+        { $match: { status: { $in: ['Active', 'Completed'] } } },
+        {
+          $lookup: {
+            from: 'equipment',
+            localField: 'equipmentId',
+            foreignField: '_id',
+            as: 'equipmentInfo',
           },
         },
-      },
-      { $sort: { _id: 1 } },
-      { $project: { month: '$_id', revenue: 1, _id: 0 } },
+        { $unwind: '$equipmentInfo' },
+        {
+          $group: {
+            _id: '$equipmentInfo.category',
+            revenue: {
+              $sum: {
+                $subtract: ['$totalFee', { $ifNull: ['$securityDeposit', 0] }],
+              },
+            },
+            count: { $sum: 1 },
+          },
+        },
+        { $project: { name: '$_id', value: '$revenue', count: 1, _id: 0 } },
+      ]),
+
+      Booking.aggregate([
+        { $match: { status: { $in: ['Active', 'Completed'] } } },
+        {
+          $group: {
+            _id: { $month: '$createdAt' },
+            revenue: {
+              $sum: {
+                $subtract: ['$totalFee', { $ifNull: ['$securityDeposit', 0] }],
+              },
+            },
+          },
+        },
+        { $sort: { _id: 1 } },
+        { $project: { month: '$_id', revenue: 1, _id: 0 } },
+      ]),
+
+      Booking.aggregate([
+        {
+          $group: {
+            _id: '$status',
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+
+      Booking.aggregate([
+        { $match: { status: { $in: ['Approved', 'Active', 'Completed'] } } },
+        {
+          $group: {
+            _id: '$equipmentId',
+            rentals: { $sum: 1 },
+          },
+        },
+        { $sort: { rentals: -1 } },
+        { $limit: 5 },
+        {
+          $lookup: {
+            from: 'equipment',
+            localField: '_id',
+            foreignField: '_id',
+            as: 'equipmentInfo',
+          },
+        },
+        { $unwind: '$equipmentInfo' },
+        {
+          $project: {
+            _id: 0,
+            name: '$equipmentInfo.name',
+            rate: '$equipmentInfo.dailyRate',
+            rentals: 1,
+          },
+        },
+      ]),
     ]);
 
-    res.status(200).json({ revenueByCategory, monthlyRevenue });
+    const statusCounts = { Active: 0, Completed: 0, Pending: 0, Approved: 0, Rejected: 0 };
+    statusAgg.forEach((item) => {
+      if (item._id) {
+        statusCounts[item._id] = item.count;
+      }
+    });
+
+    let growth = null;
+    if (monthlyRevenue.length >= 2) {
+      const prev = monthlyRevenue[monthlyRevenue.length - 2].revenue || 0;
+      const curr = monthlyRevenue[monthlyRevenue.length - 1].revenue || 0;
+      if (prev > 0) {
+        growth = Math.round(((curr - prev) / prev) * 100);
+      }
+    }
+
+    res.status(200).json({
+      revenueByCategory,
+      monthlyRevenue,
+      statusCounts,
+      topRented,
+      growth,
+    });
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: error.message });
