@@ -306,7 +306,7 @@ function Navbar() {
 
   const handleMarkAllAsRead = async () => {
     try {
-      await axios.put('/api/notifications/read-all', {}, { headers: getAuthHeaders() });
+      await api.put('/notifications/read-all', {}, { headers: getAuthHeaders() });
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
       setUnreadCount(0);
       success?.('All Caught Up', 'All notifications marked as read.');
@@ -317,7 +317,7 @@ function Navbar() {
 
   const markSingleAsRead = async (id) => {
     try {
-      await axios.put(`/api/notifications/${id}/read`, {}, { headers: getAuthHeaders() });
+      await api.put(`/notifications/${id}/read`, {}, { headers: getAuthHeaders() });
       setNotifications((prev) =>
         prev.map((n) => (n._id === id ? { ...n, isRead: true } : n))
       );
