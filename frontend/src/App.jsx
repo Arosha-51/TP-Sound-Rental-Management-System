@@ -1,5 +1,5 @@
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import Home from './pages/Home';
 import Catalog from './pages/Catalog';
@@ -23,9 +23,25 @@ import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
 
 // ===== CUSTOMER ACCOUNT PAGE IMPORTS =====
-// Linked from the navbar's account dropdown
 import Profile from './pages/Profile';
 import CustomerSettings from './pages/CustomerSettings';
+
+// ===== ADMIN RBAC ROUTE GUARD =====
+// Blocks unauthenticated users (redirects to /login) and non-proprietor
+// customers (redirects to / home page) before rendering AdminLayout.
+function AdminRoute({ children }) {
+  const { isLoggedIn, isAdmin } = useAuth();
+
+  if (!isLoggedIn) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (!isAdmin) {
+    return <Navigate to="/" replace />;
+  }
+
+  return <AdminLayout>{children}</AdminLayout>;
+}
 
 function App() {
   return (
@@ -34,7 +50,6 @@ function App() {
         <Router>
           <Routes>
             {/* ===== CUSTOMER ROUTES ===== */}
-            {/* Public-facing portal: catalog browsing, booking, and account pages */}
             <Route path="/" element={<Home />} />
             <Route path="/catalog" element={<Catalog />} />
             <Route path="/equipment/:id" element={<ItemDetails />} />
@@ -49,22 +64,17 @@ function App() {
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
 
-            {/* ===== ADMIN ROUTES ===== */}
-            {/* Every admin page is wrapped in AdminLayout, which provides the
-                sidebar shell and session guard. Route names map directly to
-                the screens list (Dashboard, Inventory, Bookings, Check-In,
-                Analytics, Customers, Settings). */}
-            <Route path="/admin" element={<AdminLayout><Dashboard /></AdminLayout>} />
-            <Route path="/admin/inventory" element={<AdminLayout><AdminInventory /></AdminLayout>} />
-            <Route path="/admin/bookings" element={<AdminLayout><AdminBookings /></AdminLayout>} />
-            <Route path="/admin/check-in" element={<AdminLayout><CheckIn /></AdminLayout>} />
-            <Route path="/admin/analytics" element={<AdminLayout><Analytics /></AdminLayout>} />
-            <Route path="/admin/customers" element={<AdminLayout><CustomerDirectory /></AdminLayout>} />
-            <Route path="/admin/settings" element={<AdminLayout><AdminSettings /></AdminLayout>} />
+            {/* ===== PROTECTED ADMIN ROUTES (PROPRIETOR ONLY) ===== */}
+            <Route path="/admin" element={<AdminRoute><Dashboard /></AdminRoute>} />
+            <Route path="/admin/inventory" element={<AdminRoute><AdminInventory /></AdminRoute>} />
+            <Route path="/admin/bookings" element={<AdminRoute><AdminBookings /></AdminRoute>} />
+            <Route path="/admin/check-in" element={<AdminRoute><CheckIn /></AdminRoute>} />
+            <Route path="/admin/analytics" element={<AdminRoute><Analytics /></AdminRoute>} />
+            <Route path="/admin/customers" element={<AdminRoute><CustomerDirectory /></AdminRoute>} />
+            <Route path="/admin/settings" element={<AdminRoute><AdminSettings /></AdminRoute>} />
 
             {/* ===== 404 FALLBACK ===== */}
-            {/* Must stay last — unmatched paths redirect to Home */}
-            <Route path="*" element={<Home />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
 
           <FloatingWhatsApp />
